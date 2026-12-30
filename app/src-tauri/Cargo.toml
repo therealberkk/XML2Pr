@@ -2,7 +2,7 @@
 
 [package]
 name = "xml2pr-app"
-version = "0.3.0"
+version = "0.3.1"
 license = "AGPL-3.0-only"
 description = "XML2Pr — DaVinci Resolve FCP 7 XML to Adobe Premiere Pro (.prproj) converter"
 edition = "2024"

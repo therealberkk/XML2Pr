@@ -157,6 +157,7 @@ struct FcpxmlState {
     sequences: Vec<SequenceIr>,
     nested_by_res_id: HashMap<String, String>,
     warnings: Vec<ConversionWarning>,
+    warned_keys: HashSet<String>,
     clip_counter: usize,
     seq_counter: usize,
 }
@@ -172,8 +173,18 @@ impl FcpxmlState {
             sequences: Vec::new(),
             nested_by_res_id: HashMap::new(),
             warnings: Vec::new(),
+            warned_keys: HashSet::new(),
             clip_counter: 0,
             seq_counter: 0,
+        }
+    }
+
+    fn warn_once(&mut self, key: &str, code: &str, message: String) {
+        if self.warned_keys.insert(key.to_string()) {
+            self.warnings.push(ConversionWarning {
+                code: code.to_string(),
+                message,
+            });
         }
     }
 
@@ -319,8 +330,27 @@ impl FcpxmlState {
                         } else {
                             false
                         };
+                        let tr_name = item
+                            .attr("name")
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| {
+                                item.child("filter-video")
+                                    .and_then(|fv| fv.attr("name"))
+                                    .filter(|s| !s.trim().is_empty())
+                            })
+                            .unwrap_or("Cross Dissolve")
+                            .to_string();
+                        if !tr_name.trim().eq_ignore_ascii_case("Cross Dissolve") {
+                            self.warn_once(
+                                &format!("fcpxml-vtr:{tr_name}"),
+                                "TRANSITION_FALLBACK",
+                                format!(
+                                    "FCPXML video transition '{tr_name}' was mapped to Premiere Cross Dissolve."
+                                ),
+                            );
+                        }
                         tlist.push(TransitionIr {
-                            name: item.attr("name").unwrap_or("Cross Dissolve").to_string(),
+                            name: tr_name,
                             effect_id: "Cross Dissolve".to_string(),
                             start_frame: start_f,
                             end_frame: end_f,

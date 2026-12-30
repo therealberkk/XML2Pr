@@ -304,6 +304,24 @@ impl<'a> OtioState<'a> {
                             .filter(|s| !s.is_empty())
                             .unwrap_or("Cross Dissolve")
                             .to_string();
+                        let tr_type = item
+                            .get("transition_type")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("");
+                        if !is_otio_cross_dissolve(&tr_name, tr_type) {
+                            let label = if !tr_name.eq_ignore_ascii_case("Cross Dissolve") {
+                                tr_name.as_str()
+                            } else {
+                                tr_type
+                            };
+                            self.warn_once(
+                                &format!("otio-vtr:{label}"),
+                                "TRANSITION_FALLBACK",
+                                format!(
+                                    "OTIO video transition '{label}' was mapped to Premiere Cross Dissolve."
+                                ),
+                            );
+                        }
                         let tr_idx = transitions.len();
                         let has_out = if let Some(prev) = clips.last_mut()
                             && (prev.end_frame - cursor).abs() <= 1
@@ -636,6 +654,24 @@ impl<'a> OtioState<'a> {
                             .map(|rt| rt.to_frames_at(seq_fps))
                             .unwrap_or(0)
                             .max(0);
+                        let tr_name = item
+                            .get("name")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("");
+                        let tr_type = item
+                            .get("transition_type")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("");
+                        if !is_otio_audio_crossfade(tr_name, tr_type) {
+                            let label = if !tr_name.is_empty() { tr_name } else { tr_type };
+                            self.warn_once(
+                                &format!("otio-atr:{label}"),
+                                "AUDIO_TRANSITION_FALLBACK",
+                                format!(
+                                    "OTIO audio transition '{label}' was mapped to Premiere Constant Power."
+                                ),
+                            );
+                        }
                         let tr_idx = transitions.len();
                         let has_out = if let Some(prev) = clips.last_mut()
                             && (prev.end_frame - cursor).abs() <= 1
@@ -1462,4 +1498,35 @@ pub fn parse_otio_json(json_str: &str, mappings: &[PathMapping]) -> Result<Proje
         sequences: all_sequences,
         warnings: state.warnings,
     })
+}
+
+fn is_otio_cross_dissolve(name: &str, transition_type: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    let t = transition_type.trim().to_ascii_lowercase();
+    let name_ok = matches!(
+        n.as_str(),
+        "" | "cross dissolve" | "crossdissolve" | "smpte_dissolve" | "smpte dissolve"
+    );
+    let type_ok = matches!(
+        t.as_str(),
+        "" | "smpte_dissolve" | "cross dissolve" | "crossdissolve"
+    );
+    name_ok && type_ok
+}
+
+fn is_otio_audio_crossfade(name: &str, transition_type: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    let t = transition_type.trim().to_ascii_lowercase();
+    let name_ok = matches!(
+        n.as_str(),
+        "" | "constant power"
+            | "crossfade"
+            | "cross fade"
+            | "audio crossfade"
+            | "cross fade (+3db)"
+            | "cross fade (0db)"
+            | "smpte_dissolve"
+    );
+    let type_ok = matches!(t.as_str(), "" | "smpte_dissolve" | "constant power");
+    name_ok && type_ok
 }

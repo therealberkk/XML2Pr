@@ -67,6 +67,8 @@ interface BatchItemResult {
   output_path: string | null;
   ok: boolean;
   output_bytes: number;
+  warnings: ConversionWarning[];
+  missing_media: string[];
   error: string | null;
 }
 
@@ -79,9 +81,11 @@ interface BatchConvertResponse {
 
 interface BatchEntry {
   path: string;
-  status: "ready" | "ok" | "err";
+  status: "ready" | "ok" | "warn" | "err";
   meta: string;
   outputPath?: string;
+  warnings?: ConversionWarning[];
+  missingMedia?: string[];
 }
 
 const STORAGE_KEY = "xml2pr_path_mappings_v1";
@@ -89,6 +93,7 @@ const STORAGE_KEY = "xml2pr_path_mappings_v1";
 let lang: Lang = detectInitialLang();
 let currentInputPath: string | null = null;
 let currentOutputPath: string | null = null;
+let userPickedOutputPath = false;
 let currentReport: ConversionReport | null = null;
 let selectedSeqIndex = 0;
 let lastWrittenPath: string | null = null;
@@ -132,6 +137,7 @@ const btnNew = document.getElementById("btn-new")!;
 // Batch elements
 const batchTitleEl = document.getElementById("batch-title")!;
 const batchListEl = document.getElementById("batch-list")!;
+const batchWarningsBox = document.getElementById("batch-warnings-box")!;
 const batchDestLabelEl = document.getElementById("batch-dest-label")!;
 const batchOutNameEl = document.getElementById("batch-out-name")!;
 const btnBatchAdd = document.getElementById("btn-batch-add")!;
@@ -339,6 +345,7 @@ function resetToEmpty() {
   clearError();
   currentInputPath = null;
   currentOutputPath = null;
+  userPickedOutputPath = false;
   currentReport = null;
   lastWrittenPath = null;
   lastConvertResult = null;
@@ -346,6 +353,8 @@ function resetToEmpty() {
   batchOutputDir = null;
   lastBatchRevealPath = null;
   lastBatchResp = null;
+  batchWarningsBox.classList.add("hidden");
+  batchWarningsBox.textContent = "";
   loadedState.classList.add("hidden");
   batchState.classList.add("hidden");
   emptyState.classList.remove("hidden");
@@ -396,8 +405,12 @@ function renderBatch() {
 
     const name = document.createElement("span");
     name.className = "batch-file";
-    name.textContent = basename(entry.path);
-    name.title = entry.path;
+    const inName = basename(entry.path);
+    const outName = entry.outputPath ? basename(entry.outputPath) : null;
+    const defaultOutName = inName.replace(/\.[^.]+$/, "") + ".prproj";
+    name.textContent =
+      outName && outName !== defaultOutName ? `${inName} → ${outName}` : inName;
+    name.title = entry.outputPath ? `${entry.path} → ${entry.outputPath}` : entry.path;
 
     const right = document.createElement("div");
     right.className = "batch-row-right";
@@ -406,10 +419,21 @@ function renderBatch() {
     status.className =
       entry.status === "ok"
         ? "batch-status ok"
-        : entry.status === "err"
-          ? "batch-status err"
-          : "batch-status";
-    status.textContent = entry.meta || c.batchReady;
+        : entry.status === "warn"
+          ? "batch-status warn"
+          : entry.status === "err"
+            ? "batch-status err"
+            : "batch-status";
+    if (entry.status === "ok" || entry.status === "warn") {
+      const parts = [entry.meta];
+      const wCount = entry.warnings?.length ?? 0;
+      const mCount = entry.missingMedia?.length ?? 0;
+      if (wCount > 0) parts.push(c.batchWarnCount(wCount));
+      if (mCount > 0) parts.push(c.batchOfflineCount(mCount));
+      status.textContent = parts.filter(Boolean).join(" · ");
+    } else {
+      status.textContent = entry.meta || c.batchReady;
+    }
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
@@ -433,8 +457,35 @@ function renderBatch() {
     batchListEl.appendChild(row);
   });
 
+  const batchNoticeLines: string[] = [];
+  for (const entry of batchEntries) {
+    const fileLabel = basename(entry.path);
+    const notes: string[] = (entry.warnings ?? []).map((w) => w.message);
+    if (entry.missingMedia && entry.missingMedia.length > 0) {
+      notes.push(c.missingMediaHint(entry.missingMedia.length));
+    }
+    if (notes.length > 0) {
+      batchNoticeLines.push(`${fileLabel}: ${notes.join(" ")}`);
+    }
+  }
+  if (batchNoticeLines.length > 0) {
+    batchWarningsBox.textContent = batchNoticeLines.join("\n");
+    batchWarningsBox.classList.remove("hidden");
+  } else {
+    batchWarningsBox.classList.add("hidden");
+    batchWarningsBox.textContent = "";
+  }
+
   if (lastBatchResp) {
-    batchDoneMetaEl.textContent = `${lastBatchResp.succeeded}/${lastBatchResp.results.length} · ${lastBatchResp.elapsed_ms} ms`;
+    const warnedCount = batchEntries.filter((e) => e.status === "warn").length;
+    const summaryParts = [`${lastBatchResp.succeeded}/${lastBatchResp.results.length}`];
+    if (warnedCount > 0) {
+      summaryParts.push(c.batchDoneWithWarnings(warnedCount));
+    }
+    summaryParts.push(`${lastBatchResp.elapsed_ms} ms`);
+    batchDoneMetaEl.textContent = summaryParts.join(" · ");
+    const checkIcon = batchDoneBar.querySelector(".done-check");
+    checkIcon?.classList.toggle("warn", warnedCount > 0 || lastBatchResp.failed > 0);
   }
 }
 
@@ -458,15 +509,20 @@ async function runBatchConvert() {
       const entry = batchEntries[idx];
       if (!entry) return;
       if (res.ok) {
-        entry.status = "ok";
+        const hasIssues = res.warnings.length > 0 || res.missing_media.length > 0;
+        entry.status = hasIssues ? "warn" : "ok";
         entry.meta = formatBytes(res.output_bytes);
         entry.outputPath = res.output_path ?? undefined;
+        entry.warnings = res.warnings;
+        entry.missingMedia = res.missing_media;
         if (!lastBatchRevealPath && res.output_path) {
           lastBatchRevealPath = res.output_path;
         }
       } else {
         entry.status = "err";
         entry.meta = res.error ?? "Error";
+        entry.warnings = [];
+        entry.missingMedia = [];
       }
     });
 
@@ -491,6 +547,7 @@ async function loadXmlFile(path: string) {
 
     currentInputPath = path;
     currentOutputPath = res.default_output_path;
+    userPickedOutputPath = false;
     currentReport = res.report;
     selectedSeqIndex = 0;
     lastWrittenPath = null;
@@ -657,6 +714,7 @@ async function pickOutputFile() {
   });
   if (selected) {
     currentOutputPath = selected.endsWith(".prproj") ? selected : `${selected}.prproj`;
+    userPickedOutputPath = true;
     outputNameEl.textContent = basename(currentOutputPath);
     doneBar.classList.add("hidden");
     convertBar.classList.remove("hidden");
@@ -675,10 +733,14 @@ async function runConvert() {
       outputPath: currentOutputPath,
       pathMappings: activeMappings(),
       projectVersion: 46,
+      overwrite: userPickedOutputPath,
     });
 
     lastWrittenPath = res.output_path;
+    currentOutputPath = res.output_path;
+    currentReport = res.report;
     lastConvertResult = res;
+    renderLoaded();
     renderDoneMeta(res);
     convertBar.classList.add("hidden");
     doneBar.classList.remove("hidden");

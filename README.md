@@ -137,6 +137,7 @@ xml2pr timeline.otio --inspect --json
 | `--map-path <FROM=TO>` | Prefix replacement rule for media paths (repeatable) |
 | `--schema-version <N>` | Internal `<Project Version="...">` attribute (default: `46`) |
 | `--inspect` | Parse and report timeline metadata without writing output |
+| `-f, --force` | Overwrite existing `.prproj` files instead of refusing |
 | `--json` | Print conversion or inspection report as JSON |
 | `-V, --version` | Print CLI version |
 
@@ -174,7 +175,7 @@ Implementation status and verification status are listed separately. Passing int
 | Horizontal & Vertical Flip | Supported | Automated tests only | Mapped to `AE.ADBE Horizontal Flip` and `AE.ADBE Vertical Flip` |
 | Adjustment Clips | Supported | Automated tests only | Converted to synthetic Premiere `Adjustment Layer` items (`.xml` and `.otio`) |
 | Clip label colors | Supported | Automated tests only | Mapped to Premiere `BE.Prefs.LabelColors` |
-| Audio Pan | Partial | Automated tests only | Sets enclosing audio track stereo `Balance`; per-clip pan keyframes are not mapped |
+| Audio Pan | Partial | Automated tests only | Uniform clip pan sets track `Balance` with a warning; tracks with mixed clip pan stay centered (`0.00`) with a warning |
 | Final Cut Pro X XML (`.fcpxml`) | Partial | Automated tests only | Static transform, crop, blend, volume, connected lanes, video transitions, `<ref-clip>`, `<timeMap>`; animated keyframes and audio transitions not yet parsed |
 | Color grading (LUTs, Resolve Color nodes) | Unsupported | N/A | Not exported by Resolve XML or OTIO |
 | Fusion compositions, Text+, stylized titles | Unsupported | N/A | Render or flatten before handoff if needed |

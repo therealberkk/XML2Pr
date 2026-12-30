@@ -137,6 +137,7 @@ xml2pr timeline.otio --inspect --json
 | `--map-path <FROM=TO>` | Medya yolları için önek değiştirme kuralı (birden fazla kez kullanılabilir) |
 | `--schema-version <N>` | İç `<Project Version="...">` şema numarası (varsayılan: `46`) |
 | `--inspect` | Çıkış dosyası yazmadan timeline bilgilerini ayrıştırıp raporlar |
+| `-f, --force` | Mevcut `.prproj` dosyalarını reddetmek yerine üzerine yazar |
 | `--json` | Dönüşüm veya inceleme raporunu JSON formatında yazdırır |
 | `-V, --version` | CLI sürümünü yazdırır |
 
@@ -174,7 +175,7 @@ Geliştirme durumu ve doğrulama durumu ayrı sütunlarda belirtilmiştir. Dahil
 | Horizontal ve Vertical Flip | Destekleniyor | Yalnızca otomatik test | `AE.ADBE Horizontal Flip` ve `AE.ADBE Vertical Flip` olarak aktarılır |
 | Adjustment Clip | Destekleniyor | Yalnızca otomatik test | Sentetik Premiere `Adjustment Layer` öğesine dönüştürülür (`.xml` ve `.otio`) |
 | Klip etiket renkleri | Destekleniyor | Yalnızca otomatik test | Premiere `BE.Prefs.LabelColors` eşlemelerine aktarılır |
-| Audio Pan | Kısmi | Yalnızca otomatik test | İlgili ses kanalının stereo dengesini (`Balance`) ayarlar; klip bazlı pan keyframe'leri eşlenmez |
+| Audio Pan | Kısmi | Yalnızca otomatik test | Tüm kliplerde ortak pan varsa kanal dengesine (`Balance`) uyarıyla uygulanır; karışık pan içeren kanallar uyarıyla merkezde (`0.00`) bırakılır |
 | Final Cut Pro X XML (`.fcpxml`) | Kısmi | Yalnızca otomatik test | Sabit transform, crop, blend, volume, bağlı kanallar, video geçişleri, `<ref-clip>`, `<timeMap>`; keyframe animasyonları ve ses geçişleri henüz ayrıştırılmaz |
 | Renk düzenleme (LUT, Resolve Color node'ları) | Desteklenmiyor | Yok | Resolve XML veya OTIO tarafından dışa aktarılmaz |
 | Fusion kompozisyonları, Text+, stilize başlıklar | Desteklenmiyor | Yok | Gerekirse teslim öncesi render alınmalıdır |

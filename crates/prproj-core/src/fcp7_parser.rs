@@ -1100,12 +1100,19 @@ impl<'a> ParserState<'a> {
             ("Cross Dissolve".to_string(), "Cross Dissolve".to_string())
         };
 
-        if !effect_id.to_ascii_lowercase().contains("dissolve") {
+        let eff_norm = effect_id.trim().to_ascii_lowercase();
+        let name_norm = name.trim().to_ascii_lowercase();
+        let is_cross_dissolve = matches!(
+            eff_norm.as_str(),
+            "cross dissolve" | "crossdissolve" | "cross_dissolve" | "crossdissolve2"
+        ) || (eff_norm == "dissolve"
+            && (name_norm.is_empty() || name_norm == "cross dissolve"));
+        if !is_cross_dissolve {
             self.warn_once(
-                &effect_id,
+                &format!("vtr:{effect_id}:{name}"),
                 "TRANSITION_FALLBACK",
                 format!(
-                    "Transition '{name}' mapped to Premiere Cross Dissolve for maximum compatibility."
+                    "Video transition '{name}' was mapped to Premiere Cross Dissolve."
                 ),
             );
         }

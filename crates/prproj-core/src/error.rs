@@ -13,6 +13,9 @@ pub enum Error {
 
     #[error("Generated .prproj graph validation failed: {0}")]
     GraphValidation(String),
+
+    #[error("Output file already exists: {0} (use --force to overwrite)")]
+    OutputExists(std::path::PathBuf),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

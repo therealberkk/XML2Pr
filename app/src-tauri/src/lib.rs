@@ -1,5 +1,9 @@
-use prproj_core::{convert_file, inspect_xml_file, ConversionReport, ConvertOptions, PathMapping};
+use prproj_core::{
+    convert_file, inspect_xml_file, plan_batch_output_paths, resolve_non_colliding_output_path,
+    ConversionReport, ConversionWarning, ConvertOptions, PathMapping,
+};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -22,6 +26,8 @@ struct BatchItemResult {
     output_path: Option<String>,
     ok: bool,
     output_bytes: usize,
+    warnings: Vec<ConversionWarning>,
+    missing_media: Vec<String>,
     error: Option<String>,
 }
 
@@ -40,7 +46,8 @@ fn inspect_xml(
 ) -> Result<InspectResponse, String> {
     let input = PathBuf::from(&input_path);
     let report = inspect_xml_file(&input, &path_mappings).map_err(|e| e.to_string())?;
-    let default_out = input.with_extension("prproj");
+    let default_out =
+        resolve_non_colliding_output_path(&input.with_extension("prproj"), &HashSet::new());
     Ok(InspectResponse {
         report,
         default_output_path: default_out.to_string_lossy().into_owned(),
@@ -53,20 +60,28 @@ fn convert_xml(
     output_path: String,
     path_mappings: Vec<PathMapping>,
     project_version: Option<u32>,
+    overwrite: Option<bool>,
 ) -> Result<ConvertResponse, String> {
     let start = Instant::now();
     let input = PathBuf::from(&input_path);
-    let output = PathBuf::from(&output_path);
+    let requested_output = PathBuf::from(&output_path);
+    let allow_overwrite = overwrite.unwrap_or(false);
+    let final_output = if allow_overwrite {
+        requested_output
+    } else {
+        resolve_non_colliding_output_path(&requested_output, &HashSet::new())
+    };
     let opts = ConvertOptions {
         path_mappings,
         project_version: project_version.unwrap_or(46),
         srt_path: None,
+        overwrite: allow_overwrite,
     };
-    let report = convert_file(&input, &output, &opts).map_err(|e| e.to_string())?;
+    let report = convert_file(&input, &final_output, &opts).map_err(|e| e.to_string())?;
     let elapsed_ms = start.elapsed().as_millis() as u64;
     Ok(ConvertResponse {
         report,
-        output_path: output.to_string_lossy().into_owned(),
+        output_path: final_output.to_string_lossy().into_owned(),
         elapsed_ms,
     })
 }
@@ -83,23 +98,22 @@ fn convert_batch(
         path_mappings,
         project_version: project_version.unwrap_or(46),
         srt_path: None,
+        overwrite: false,
     };
     let custom_dir = output_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let inputs: Vec<PathBuf> = input_paths.iter().map(PathBuf::from).collect();
+    let planned_outputs = plan_batch_output_paths(&inputs, custom_dir.as_deref(), true);
 
     let mut results = Vec::with_capacity(input_paths.len());
     let mut succeeded = 0usize;
     let mut failed = 0usize;
 
-    for raw in input_paths {
-        let input = PathBuf::from(&raw);
-        let output = if let Some(ref dir) = custom_dir {
-            let stem = input.file_stem().unwrap_or_default().to_string_lossy();
-            dir.join(format!("{stem}.prproj"))
-        } else {
-            input.with_extension("prproj")
-        };
-
-        match convert_file(&input, &output, &opts) {
+    for ((raw, input), output) in input_paths
+        .into_iter()
+        .zip(inputs.iter())
+        .zip(planned_outputs)
+    {
+        match convert_file(input, &output, &opts) {
             Ok(report) => {
                 succeeded += 1;
                 results.push(BatchItemResult {
@@ -107,6 +121,8 @@ fn convert_batch(
                     output_path: Some(output.to_string_lossy().into_owned()),
                     ok: true,
                     output_bytes: report.output_bytes,
+                    warnings: report.warnings,
+                    missing_media: report.missing_media,
                     error: None,
                 });
             }
@@ -117,6 +133,8 @@ fn convert_batch(
                     output_path: None,
                     ok: false,
                     output_bytes: 0,
+                    warnings: Vec::new(),
+                    missing_media: Vec::new(),
                     error: Some(e.to_string()),
                 });
             }

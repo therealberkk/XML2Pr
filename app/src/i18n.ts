@@ -36,6 +36,9 @@ export interface Copy {
   batchReady: string;
   batchCreateBtn: (n: number) => string;
   batchFilesCount: (n: number) => string;
+  batchWarnCount: (n: number) => string;
+  batchOfflineCount: (n: number) => string;
+  batchDoneWithWarnings: (n: number) => string;
   unitSequence: (n: number) => string;
   unitMedia: (n: number) => string;
   unitBin: (n: number) => string;
@@ -82,6 +85,9 @@ export const COPY: Record<Lang, Copy> = {
     batchReady: "Ready",
     batchCreateBtn: (n) => `Create ${n} .prproj`,
     batchFilesCount: (n) => `${n} files`,
+    batchWarnCount: (n) => (n === 1 ? "1 warning" : `${n} warnings`),
+    batchOfflineCount: (n) => `${n} offline`,
+    batchDoneWithWarnings: (n) => (n === 1 ? "1 with warnings" : `${n} with warnings`),
     unitSequence: (n) => (n === 1 ? "1 sequence" : `${n} sequences`),
     unitMedia: (n) => `${n} media`,
     unitBin: (n) => (n === 1 ? "1 bin" : `${n} bins`),
@@ -129,6 +135,9 @@ export const COPY: Record<Lang, Copy> = {
     batchReady: "Hazır",
     batchCreateBtn: (n) => `${n} .prproj Oluştur`,
     batchFilesCount: (n) => `${n} dosya`,
+    batchWarnCount: (n) => `${n} uyarı`,
+    batchOfflineCount: (n) => `${n} offline`,
+    batchDoneWithWarnings: (n) => `${n} uyarılı`,
     unitSequence: (n) => `${n} sekans`,
     unitMedia: (n) => `${n} medya`,
     unitBin: (n) => `${n} bin`,

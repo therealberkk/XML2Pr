@@ -1,5 +1,7 @@
 use clap::Parser;
-use prproj_core::{convert_file, inspect_xml_file, ConvertOptions, PathMapping};
+use prproj_core::{
+    convert_file, inspect_xml_file, plan_batch_output_paths, ConvertOptions, PathMapping,
+};
 use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
@@ -32,6 +34,10 @@ struct Args {
     /// Inspect input timelines only without writing .prproj files
     #[arg(long)]
     inspect: bool,
+
+    /// Overwrite existing .prproj output files instead of failing
+    #[arg(short, long)]
+    force: bool,
 
     /// Output report as JSON
     #[arg(long)]
@@ -126,33 +132,30 @@ fn main() {
         path_mappings: mappings,
         project_version: args.schema_version,
         srt_path: args.srt.clone(),
+        overwrite: args.force,
     };
 
     let mut ok_count = 0usize;
     let mut err_count = 0usize;
     let mut json_reports = Vec::new();
 
-    for f in &files {
-        let out_path = if batch_mode {
-            if let Some(ref out_dir) = args.output {
-                let stem = f.file_stem().unwrap_or_default().to_string_lossy();
-                out_dir.join(format!("{stem}.prproj"))
-            } else {
-                f.with_extension("prproj")
-            }
-        } else {
-            args.output
-                .clone()
-                .unwrap_or_else(|| f.with_extension("prproj"))
-        };
+    let planned_outputs: Vec<PathBuf> = if batch_mode {
+        plan_batch_output_paths(&files, args.output.as_deref(), false)
+    } else {
+        vec![args
+            .output
+            .clone()
+            .unwrap_or_else(|| files[0].with_extension("prproj"))]
+    };
 
-        match convert_file(f, &out_path, &opts) {
+    for (f, out_path) in files.iter().zip(planned_outputs.iter()) {
+        match convert_file(f, out_path, &opts) {
             Ok(report) => {
                 ok_count += 1;
                 if args.json {
                     json_reports.push(report);
                 } else {
-                    print_report(&report, Some(&out_path), false);
+                    print_report(&report, Some(out_path), false);
                 }
             }
             Err(e) => {

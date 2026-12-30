@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-30
+
+### Fixed
+- **Overwrite protection for existing `.prproj` files**: `convert_file` now defaults to `overwrite: false` using atomic `create_new(true)` writes and returns `Error::OutputExists` instead of clobbering existing Premiere Pro projects. Added `-f, --force` to the CLI for explicit overwrites, and added batch stem disambiguation (`Client.xml` + `Client.otio` -> `Client_xml.prproj` + `Client_otio.prproj`) plus non-colliding suffixing (`_1`, `_2`, ...) in the desktop app.
+- **Batch warnings & offline media visibility**: Desktop batch conversion now returns and displays per-file `warnings` and `missing_media` counts with amber status badges and a dedicated warning summary panel instead of showing plain green success when conversions contain fallbacks or missing files.
+- **Transition fallback warnings**: OTIO (`Transition.1`), FCPXML (`<transition>`), and FCP 7 XML parsers now consistently emit `TRANSITION_FALLBACK` (and `AUDIO_TRANSITION_FALLBACK`) warnings whenever a non-Cross-Dissolve video transition or non-Constant-Power OTIO audio transition is mapped to Premiere defaults.
+- **Mixed audio pan safety and warnings**: Tracks with clips having differing pan values (e.g. Center + Left + Right) now keep the Premiere track panner centered (`0.00`) and emit `AUDIO_PAN_MIXED_CLIPS` instead of shifting every clip on the track. Uniform non-zero clip pan applies at track level with an explicit `AUDIO_PAN_TRACK_LEVEL` warning.
+- **Directory boundary matching in path remapping**: `apply_path_mappings` now enforces strict directory boundaries (so `/Volumes/Client` no longer matches `/Volumes/ClientBackup`), handles trailing slashes cleanly, and matches Windows drive letters case-insensitively.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added
@@ -51,7 +60,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tauri 2 desktop application for macOS and Windows with English and Turkish UI, proportional miniature timeline preview, and media path remapping settings.
 - GitHub Actions CI and multi-platform release workflows.
 
-[Unreleased]: https://github.com/therealberkk/XML2Pr/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/therealberkk/XML2Pr/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/therealberkk/XML2Pr/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/therealberkk/XML2Pr/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/therealberkk/XML2Pr/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/therealberkk/XML2Pr/releases/tag/v0.1.0

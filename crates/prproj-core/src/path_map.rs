@@ -29,36 +29,81 @@ pub fn decode_pathurl(raw: &str) -> String {
     decoded
 }
 
-/// Applies optional prefix remappings (e.g. Mac `/Volumes/Client` -> Windows `D:\Client`).
+/// Applies optional prefix remappings (e.g. Mac `/Volumes/Client` -> Windows `D:\Client`),
+/// matching strictly on directory boundaries so `/Volumes/Client` never matches `/Volumes/ClientBackup`.
 pub fn apply_path_mappings(path: &str, mappings: &[PathMapping]) -> String {
     let norm_in = path.replace('\\', "/");
     for m in mappings {
         if m.from.is_empty() {
             continue;
         }
-        let norm_from = m.from.replace('\\', "/");
-        if let Some(rest) = norm_in.strip_prefix(&norm_from) {
-            let target_is_windows = is_windows_path(&m.to);
-            let combined = if target_is_windows {
-                let base = m.to.trim_end_matches(['\\', '/']);
-                let suffix = rest.replace('/', "\\");
-                if suffix.is_empty() || suffix.starts_with('\\') {
-                    format!("{base}{suffix}")
-                } else {
-                    format!("{base}\\{suffix}")
-                }
-            } else {
-                let base = m.to.trim_end_matches('/');
-                if rest.is_empty() || rest.starts_with('/') {
-                    format!("{base}{rest}")
-                } else {
-                    format!("{base}/{rest}")
-                }
-            };
-            return combined;
+        let norm_from_raw = m.from.replace('\\', "/");
+        let norm_from = if norm_from_raw == "/" {
+            "/"
+        } else {
+            norm_from_raw.trim_end_matches('/')
+        };
+        if norm_from.is_empty() {
+            continue;
         }
+
+        let Some(rest) = strip_path_prefix_boundary(&norm_in, norm_from) else {
+            continue;
+        };
+
+        let target_is_windows = is_windows_path(&m.to);
+        let combined = if target_is_windows {
+            let base = m.to.trim_end_matches(['\\', '/']);
+            let suffix = rest.replace('/', "\\");
+            if suffix.is_empty() || suffix.starts_with('\\') {
+                format!("{base}{suffix}")
+            } else {
+                format!("{base}\\{suffix}")
+            }
+        } else {
+            let base = if m.to == "/" {
+                ""
+            } else {
+                m.to.trim_end_matches('/')
+            };
+            if rest.is_empty() {
+                if base.is_empty() {
+                    "/".to_string()
+                } else {
+                    base.to_string()
+                }
+            } else if rest.starts_with('/') {
+                format!("{base}{rest}")
+            } else {
+                format!("{base}/{rest}")
+            }
+        };
+        return combined;
     }
     path.to_string()
+}
+
+/// Strips `prefix` from `path` only when the match ends on a path boundary
+/// (either exact match or followed by `/`). Matches Windows drive letters case-insensitively.
+fn strip_path_prefix_boundary<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    if prefix == "/" {
+        return path.strip_prefix('/');
+    }
+
+    let rest = if is_windows_path(prefix) && is_windows_path(path) {
+        if !path.as_bytes()[0].eq_ignore_ascii_case(&prefix.as_bytes()[0]) {
+            return None;
+        }
+        path.get(1..)?.strip_prefix(&prefix[1..])?
+    } else {
+        path.strip_prefix(prefix)?
+    };
+
+    if rest.is_empty() || rest.starts_with('/') {
+        Some(rest)
+    } else {
+        None
+    }
 }
 
 pub fn is_windows_path(path: &str) -> bool {
@@ -171,6 +216,43 @@ mod tests {
         assert_eq!(
             apply_path_mappings("/Volumes/Drive/Footage/A001.mp4", &maps),
             r"D:\ClientProject\Footage\A001.mp4"
+        );
+    }
+
+    #[test]
+    fn respects_directory_boundaries_when_remapping() {
+        let maps = vec![
+            PathMapping {
+                from: "/Volumes/Client".to_string(),
+                to: r"D:\Client".to_string(),
+            },
+            PathMapping {
+                from: r"E:\Archive\".to_string(),
+                to: "/Volumes/Archive".to_string(),
+            },
+        ];
+        // Sibling prefix must NOT be rewritten
+        assert_eq!(
+            apply_path_mappings("/Volumes/ClientBackup/clip.mp4", &maps),
+            "/Volumes/ClientBackup/clip.mp4"
+        );
+        // Exact directory match and child path both rewrite cleanly
+        assert_eq!(
+            apply_path_mappings("/Volumes/Client", &maps),
+            r"D:\Client"
+        );
+        assert_eq!(
+            apply_path_mappings("/Volumes/Client/Sub/clip.mp4", &maps),
+            r"D:\Client\Sub\clip.mp4"
+        );
+        // Windows trailing-slash rule and case-insensitive drive letter, sibling excluded
+        assert_eq!(
+            apply_path_mappings(r"e:\Archive\2026\shot.mov", &maps),
+            "/Volumes/Archive/2026/shot.mov"
+        );
+        assert_eq!(
+            apply_path_mappings(r"E:\ArchiveOld\shot.mov", &maps),
+            r"E:\ArchiveOld\shot.mov"
         );
     }
 

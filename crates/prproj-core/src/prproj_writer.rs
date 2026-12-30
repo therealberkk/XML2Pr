@@ -2002,7 +2002,7 @@ impl Builder {
             let track_chain = self.emit_track_audio_chain(audio_rate_ticks);
             let track_pan = a_tracks
                 .get(t_idx)
-                .and_then(|t| t.clips.iter().find(|c| c.pan.abs() > 1e-4).map(|c| c.pan))
+                .map(|t| resolve_audio_track_pan(&seq.name, t_idx, t).0)
                 .unwrap_or(0.0);
             let panner_id = self.emit_stereo_panner(audio_rate_ticks, (track_pan + 1.0) * 0.5);
             let audio_track_guid = self.alloc_uid();
@@ -2604,6 +2604,71 @@ pub fn emit_prproj(project: &ProjectIr, opts: &EmitOptions<'_>) -> Result<Emitte
         gzipped,
         validation,
     })
+}
+
+/// Resolves the track-level stereo pan value (`-1.0..=1.0`) for an audio track and produces a
+/// warning whenever per-clip pan data cannot be represented cleanly at clip level.
+///
+/// - If all clips on the track are centered (`|pan| <= 1e-4`), returns `(0.0, None)`.
+/// - If all clips on the track share the same non-zero pan value, applies that pan to the track
+///   panner and emits an `AUDIO_PAN_TRACK_LEVEL` warning.
+/// - If clips on the same track have differing pan values (for example Center + Left + Right),
+///   keeps the track centered (`0.0`) so unrelated clips are not mis-panned and emits an
+///   `AUDIO_PAN_MIXED_CLIPS` warning.
+pub fn resolve_audio_track_pan(
+    seq_name: &str,
+    track_index: usize,
+    track: &AudioTrackIr,
+) -> (f64, Option<ConversionWarning>) {
+    let any_panned = track.clips.iter().any(|c| c.pan.abs() > 1e-4);
+    if !any_panned {
+        return (0.0, None);
+    }
+
+    let first_pan = track.clips[0].pan;
+    let all_uniform = track
+        .clips
+        .iter()
+        .all(|c| (c.pan - first_pan).abs() <= 1e-3);
+
+    if all_uniform {
+        (
+            first_pan,
+            Some(ConversionWarning {
+                code: "AUDIO_PAN_TRACK_LEVEL".to_string(),
+                message: format!(
+                    "Sequence '{}' track A{}: clip pan ({:+.2}) was applied at the track panner level.",
+                    seq_name,
+                    track_index + 1,
+                    first_pan
+                ),
+            }),
+        )
+    } else {
+        let min_pan = track
+            .clips
+            .iter()
+            .map(|c| c.pan)
+            .fold(f64::INFINITY, f64::min);
+        let max_pan = track
+            .clips
+            .iter()
+            .map(|c| c.pan)
+            .fold(f64::NEG_INFINITY, f64::max);
+        (
+            0.0,
+            Some(ConversionWarning {
+                code: "AUDIO_PAN_MIXED_CLIPS".to_string(),
+                message: format!(
+                    "Sequence '{}' track A{} has clips with mixed pan values ({:+.2} to {:+.2}). Track pan was kept centered (0.00) to avoid shifting other clips; adjust per-clip pan in Premiere.",
+                    seq_name,
+                    track_index + 1,
+                    min_pan,
+                    max_pan
+                ),
+            }),
+        )
+    }
 }
 
 fn topo_sort_sequences(sequences: &[SequenceIr]) -> Vec<usize> {

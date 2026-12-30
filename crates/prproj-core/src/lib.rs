@@ -15,6 +15,8 @@ pub use path_map::PathMapping;
 pub use prproj_writer::{emit_prproj, EmitOptions, EmittedProject};
 
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +27,10 @@ pub struct ConvertOptions {
     /// When `None`, XML2Pr automatically checks for a sibling `<input_stem>.srt` file.
     #[serde(default)]
     pub srt_path: Option<PathBuf>,
+    /// When `false` (the default), `convert_file` refuses to overwrite an existing `.prproj`
+    /// file and returns `Error::OutputExists`.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 impl Default for ConvertOptions {
@@ -33,8 +39,116 @@ impl Default for ConvertOptions {
             path_mappings: Vec::new(),
             project_version: 46,
             srt_path: None,
+            overwrite: false,
         }
     }
+}
+
+/// Returns `desired` if it does not exist on disk and is not in `reserved`; otherwise appends
+/// `_1`, `_2`, ... before the extension until a non-colliding path is found.
+pub fn resolve_non_colliding_output_path(desired: &Path, reserved: &HashSet<PathBuf>) -> PathBuf {
+    if !desired.exists() && !reserved.contains(desired) {
+        return desired.to_path_buf();
+    }
+    let parent = desired.parent().unwrap_or_else(|| Path::new(""));
+    let stem = desired
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("output");
+    let ext = desired
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("prproj");
+    for n in 1..10_000usize {
+        let candidate = parent.join(format!("{stem}_{n}.{ext}"));
+        if !candidate.exists() && !reserved.contains(&candidate) {
+            return candidate;
+        }
+    }
+    desired.to_path_buf()
+}
+
+/// Plans non-colliding `.prproj` output paths for a batch of input files.
+///
+/// - When multiple inputs share the same output directory and file stem (e.g. `Client.xml` and
+///   `Client.otio`), the source extension is appended (`Client_xml.prproj`, `Client_otio.prproj`)
+///   so batch inputs never overwrite each other.
+/// - When `avoid_existing_on_disk` is `true`, existing `.prproj` files on disk are never targeted
+///   (auto-suffixed with `_1`, `_2`, ...).
+pub fn plan_batch_output_paths(
+    inputs: &[PathBuf],
+    output_dir: Option<&Path>,
+    avoid_existing_on_disk: bool,
+) -> Vec<PathBuf> {
+    let mut stem_counts: HashMap<(PathBuf, String), usize> = HashMap::new();
+    for input in inputs {
+        let dir = output_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| input.parent().unwrap_or_else(|| Path::new("")).to_path_buf());
+        let stem_key = input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("output")
+            .to_ascii_lowercase();
+        *stem_counts.entry((dir, stem_key)).or_insert(0) += 1;
+    }
+
+    let mut reserved: HashSet<PathBuf> = HashSet::new();
+    let mut planned = Vec::with_capacity(inputs.len());
+
+    for input in inputs {
+        let dir = output_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| input.parent().unwrap_or_else(|| Path::new("")).to_path_buf());
+        let stem = input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("output");
+        let stem_key = stem.to_ascii_lowercase();
+        let collides_in_batch = stem_counts
+            .get(&(dir.clone(), stem_key))
+            .copied()
+            .unwrap_or(0)
+            > 1;
+
+        let base_candidate = if collides_in_batch {
+            let ext_tag = input
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("in")
+                .to_ascii_lowercase();
+            dir.join(format!("{stem}_{ext_tag}.prproj"))
+        } else {
+            dir.join(format!("{stem}.prproj"))
+        };
+
+        let final_path = if avoid_existing_on_disk {
+            resolve_non_colliding_output_path(&base_candidate, &reserved)
+        } else if reserved.contains(&base_candidate) {
+            // Even when overwrite/force is enabled, never let two batch items write the same path
+            let parent = base_candidate.parent().unwrap_or_else(|| Path::new(""));
+            let bstem = base_candidate
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("output");
+            let mut chosen = base_candidate.clone();
+            for n in 1..10_000usize {
+                let c = parent.join(format!("{bstem}_{n}.prproj"));
+                if !reserved.contains(&c) {
+                    chosen = c;
+                    break;
+                }
+            }
+            chosen
+        } else {
+            base_candidate
+        };
+
+        reserved.insert(final_path.clone());
+        planned.push(final_path);
+    }
+
+    planned
 }
 
 /// Auto-detects and parses FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or Final Cut Pro X XML (`.fcpxml`).
@@ -117,10 +231,27 @@ pub fn convert_file(
     let emitted = emit_prproj(&ir, &emit_opts)?;
 
     if let Some(parent) = output_path.parent()
-        && !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    std::fs::write(output_path, &emitted.gzipped)?;
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    if options.overwrite {
+        std::fs::write(output_path, &emitted.gzipped)?;
+    } else {
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output_path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(Error::OutputExists(output_path.to_path_buf()));
+            }
+            Err(e) => return Err(Error::Io(e)),
+        };
+        file.write_all(&emitted.gzipped)?;
+    }
 
     let total_objects = emitted.validation.object_id_count + emitted.validation.object_uid_count;
     Ok(summarize_ir(&ir, emitted.gzipped.len(), total_objects))
@@ -217,12 +348,25 @@ fn summarize_ir(
         .map(|m| m.file_path.clone())
         .collect();
 
+    let mut warnings = ir.warnings.clone();
+    for seq in &ir.sequences {
+        for (t_idx, track) in seq.audio_tracks.iter().enumerate() {
+            if let (_, Some(w)) = prproj_writer::resolve_audio_track_pan(&seq.name, t_idx, track)
+                && !warnings
+                    .iter()
+                    .any(|existing| existing.code == w.code && existing.message == w.message)
+            {
+                warnings.push(w);
+            }
+        }
+    }
+
     ConversionReport {
         project_name: ir.name.clone(),
         media_count: ir.media.len(),
         bin_count: count_bins(&ir.bins),
         sequences,
-        warnings: ir.warnings.clone(),
+        warnings,
         missing_media,
         output_bytes,
         validated_object_count,
@@ -890,5 +1034,183 @@ mod tests {
         assert!(emitted.xml.contains("<Name>Compound Intro</Name>"));
         assert!(emitted.xml.contains("<MatchName>AE.ADBE Horizontal Flip</MatchName>"));
         assert!(emitted.xml.contains("<MatchName>AE.ADBE AECrop</MatchName>"));
+    }
+
+    #[test]
+    fn refuses_overwrite_by_default_and_disambiguates_batch_outputs() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "xml2pr_overwrite_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let src_xml = fixtures_dir().join("resolve_xml/02_resolve_roughcut.xml");
+        let client_xml = tmp_dir.join("Client.xml");
+        let client_otio = tmp_dir.join("Client.otio");
+        let existing_prproj = tmp_dir.join("Client.prproj");
+        std::fs::copy(&src_xml, &client_xml).unwrap();
+        std::fs::write(&client_otio, "{}").unwrap();
+        std::fs::write(&existing_prproj, b"DO_NOT_OVERWRITE_PREMIERE_PROJECT").unwrap();
+
+        // 1. Default ConvertOptions (overwrite: false) MUST refuse overwriting Client.prproj
+        let err = convert_file(&client_xml, &existing_prproj, &ConvertOptions::default())
+            .expect_err("must refuse overwriting existing .prproj");
+        assert!(matches!(err, Error::OutputExists(_)));
+        assert_eq!(
+            std::fs::read(&existing_prproj).unwrap(),
+            b"DO_NOT_OVERWRITE_PREMIERE_PROJECT"
+        );
+
+        // 2. Batch planning for Client.xml + Client.otio in same dir disambiguates by extension
+        //    and avoids touching existing Client.prproj
+        let planned = plan_batch_output_paths(
+            &[client_xml.clone(), client_otio.clone()],
+            None,
+            true,
+        );
+        assert_eq!(planned[0], tmp_dir.join("Client_xml.prproj"));
+        assert_eq!(planned[1], tmp_dir.join("Client_otio.prproj"));
+
+        // 3. Single-file non-colliding resolver skips existing Client.prproj
+        let safe = resolve_non_colliding_output_path(&existing_prproj, &HashSet::new());
+        assert_eq!(safe, tmp_dir.join("Client_1.prproj"));
+
+        // 4. Explicit overwrite: true replaces the target file
+        let force_opts = ConvertOptions {
+            overwrite: true,
+            ..Default::default()
+        };
+        let report = convert_file(&client_xml, &existing_prproj, &force_opts)
+            .expect("overwrite: true should succeed");
+        assert!(report.output_bytes > 100);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn warns_on_mixed_and_uniform_audio_pan_and_keeps_mixed_track_centered() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmeml version="5">
+  <sequence id="pan-seq">
+    <name>Pan Test</name>
+    <duration>180</duration>
+    <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+    <media>
+      <video><track/></video>
+      <audio>
+        <track>
+          <clipitem id="a1">
+            <name>dialogue.wav</name><duration>180</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>0</start><end>60</end><in>0</in><out>60</out>
+            <file id="fa1"><name>dialogue.wav</name><pathurl>file:///media/dialogue.wav</pathurl></file>
+          </clipitem>
+          <clipitem id="a2">
+            <name>sfx.wav</name><duration>180</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>60</start><end>120</end><in>0</in><out>60</out>
+            <file id="fa2"><name>sfx.wav</name><pathurl>file:///media/sfx.wav</pathurl></file>
+            <filter><effect><effectid>audiopan</effectid><parameter><parameterid>pan</parameterid><value>-1</value></parameter></effect></filter>
+          </clipitem>
+          <clipitem id="a3">
+            <name>music.wav</name><duration>180</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>120</start><end>180</end><in>0</in><out>60</out>
+            <file id="fa3"><name>music.wav</name><pathurl>file:///media/music.wav</pathurl></file>
+            <filter><effect><effectid>audiopan</effectid><parameter><parameterid>pan</parameterid><value>1</value></parameter></effect></filter>
+          </clipitem>
+        </track>
+        <track>
+          <clipitem id="b1">
+            <name>left_only.wav</name><duration>180</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>0</start><end>60</end><in>0</in><out>60</out>
+            <file id="fb1"><name>left_only.wav</name><pathurl>file:///media/left_only.wav</pathurl></file>
+            <filter><effect><effectid>audiopan</effectid><parameter><parameterid>pan</parameterid><value>-0.5</value></parameter></effect></filter>
+          </clipitem>
+        </track>
+      </audio>
+    </media>
+  </sequence>
+</xmeml>"#;
+
+        let ir = fcp7_parser::parse_fcp7_xml(xml, &[]).expect("parse pan xml");
+        let report = summarize_ir(&ir, 0, 0);
+
+        // Track A1 has mixed pan (0.0, -1.0, +1.0) -> must keep centered (0.0) and warn
+        let (a1_pan, a1_warn) =
+            prproj_writer::resolve_audio_track_pan("Pan Test", 0, &ir.sequences[0].audio_tracks[0]);
+        assert!((a1_pan - 0.0).abs() < 1e-6);
+        assert_eq!(a1_warn.unwrap().code, "AUDIO_PAN_MIXED_CLIPS");
+
+        // Track A2 has uniform pan (-0.5) -> applies -0.5 and emits AUDIO_PAN_TRACK_LEVEL
+        let (a2_pan, a2_warn) =
+            prproj_writer::resolve_audio_track_pan("Pan Test", 1, &ir.sequences[0].audio_tracks[1]);
+        assert!((a2_pan - (-0.5)).abs() < 1e-6);
+        assert_eq!(a2_warn.unwrap().code, "AUDIO_PAN_TRACK_LEVEL");
+
+        // Both warnings surface in ConversionReport
+        assert!(report.warnings.iter().any(|w| w.code == "AUDIO_PAN_MIXED_CLIPS"));
+        assert!(report.warnings.iter().any(|w| w.code == "AUDIO_PAN_TRACK_LEVEL"));
+    }
+
+    #[test]
+    fn warns_when_otio_and_fcpxml_non_dissolve_transitions_fallback() {
+        let otio = r#"{
+          "OTIO_SCHEMA": "Timeline.1",
+          "name": "Wipe OTIO",
+          "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "children": [
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "kind": "Video",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Clip.2",
+                    "name": "a.mp4",
+                    "source_range": {"OTIO_SCHEMA": "TimeRange.1", "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0}, "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 60.0}},
+                    "media_references": {"DEFAULT_MEDIA": {"OTIO_SCHEMA": "ExternalReference.1", "target_url": "/media/a.mp4"}},
+                    "active_media_reference_key": "DEFAULT_MEDIA"
+                  },
+                  {
+                    "OTIO_SCHEMA": "Transition.1",
+                    "name": "Edge Wipe",
+                    "transition_type": "Custom_Transition",
+                    "in_offset": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 10.0},
+                    "out_offset": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 10.0}
+                  },
+                  {
+                    "OTIO_SCHEMA": "Clip.2",
+                    "name": "b.mp4",
+                    "source_range": {"OTIO_SCHEMA": "TimeRange.1", "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0}, "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 60.0}},
+                    "media_references": {"DEFAULT_MEDIA": {"OTIO_SCHEMA": "ExternalReference.1", "target_url": "/media/b.mp4"}},
+                    "active_media_reference_key": "DEFAULT_MEDIA"
+                  }
+                ]
+              }
+            ]
+          }
+        }"#;
+        let otio_ir = otio_parser::parse_otio_json(otio, &[]).expect("parse otio wipe");
+        assert!(otio_ir.warnings.iter().any(|w| w.code == "TRANSITION_FALLBACK" && w.message.contains("Edge Wipe")));
+
+        let fcpxml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="1001/30000s" width="1920" height="1080"/>
+    <asset id="r2" name="a.mov" src="file:///media/a.mov" start="0s" duration="10s" hasVideo="1" format="r1"/>
+  </resources>
+  <library><event name="E"><project name="P"><sequence format="r1" duration="6s" tcStart="0s">
+    <spine>
+      <asset-clip name="a" ref="r2" offset="0s" duration="3s"/>
+      <transition name="Slide" offset="2.5s" duration="1s"/>
+      <asset-clip name="b" ref="r2" offset="3s" duration="3s"/>
+    </spine>
+  </sequence></project></event></library>
+</fcpxml>"#;
+        let fcpxml_ir = fcpxml_parser::parse_fcpxml(fcpxml, &[]).expect("parse fcpxml slide");
+        assert!(fcpxml_ir.warnings.iter().any(|w| w.code == "TRANSITION_FALLBACK" && w.message.contains("Slide")));
     }
 }

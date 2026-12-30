@@ -437,6 +437,10 @@ button:focus-visible,
   background: rgba(217, 160, 67, 0.08);
   border-color: rgba(217, 160, 67, 0.22);
   color: #e6be78;
+  white-space: pre-line;
+  max-height: 92px;
+  overflow-y: auto;
+  user-select: text;
 }
 
 /* Primary & Secondary Buttons (off-white primary on dark graphite) */
@@ -757,8 +761,16 @@ button:focus-visible,
   color: var(--positive);
 }
 
+.batch-status.warn {
+  color: var(--warning);
+}
+
 .batch-status.err {
   color: var(--negative);
+}
+
+.done-check.warn {
+  color: var(--warning);
 }
 
 .hidden {
