@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { COPY, detectInitialLang, persistLang, type Lang } from "./i18n";
 
@@ -160,7 +161,16 @@ function setLanguage(next: Lang) {
   if (lang === next) return;
   lang = next;
   persistLang(lang);
-  applyLanguage();
+  // Reliable window dragging on macOS & Windows titlebar
+const titlebarEl = document.querySelector(".titlebar");
+titlebarEl?.addEventListener("mousedown", (e) => {
+  const evt = e as MouseEvent;
+  if (evt.button !== 0) return;
+  if ((evt.target as HTMLElement)?.closest("button")) return;
+  void getCurrentWindow().startDragging();
+});
+
+applyLanguage();
 }
 
 function loadMappings(): PathMapping[] {
@@ -547,6 +557,15 @@ async function initDragDrop() {
     }
   });
 }
+
+// Reliable window dragging on macOS & Windows titlebar
+const titlebarEl = document.querySelector(".titlebar");
+titlebarEl?.addEventListener("mousedown", (e) => {
+  const evt = e as MouseEvent;
+  if (evt.button !== 0) return;
+  if ((evt.target as HTMLElement)?.closest("button")) return;
+  void getCurrentWindow().startDragging();
+});
 
 applyLanguage();
 updateSettingsIndicator();
