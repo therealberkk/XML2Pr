@@ -1,0 +1,200 @@
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathMapping {
+    pub from: String,
+    pub to: String,
+}
+
+/// Decodes a `file://localhost/...` or `file:///...` URL from FCP7 XML into a clean OS path string.
+pub fn decode_pathurl(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let stripped = if let Some(rest) = trimmed.strip_prefix("file://localhost") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("file://") {
+        rest
+    } else {
+        trimmed
+    };
+
+    let decoded = percent_decode(stripped);
+
+    // Handle Windows drive letter URLs like `/C:/Videos/clip.mp4` -> `C:\Videos\clip.mp4`
+    let bytes = decoded.as_bytes();
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+        return decoded[1..].replace('/', "\\");
+    }
+
+    decoded
+}
+
+/// Applies optional prefix remappings (e.g. Mac `/Volumes/Client` -> Windows `D:\Client`).
+pub fn apply_path_mappings(path: &str, mappings: &[PathMapping]) -> String {
+    let norm_in = path.replace('\\', "/");
+    for m in mappings {
+        if m.from.is_empty() {
+            continue;
+        }
+        let norm_from = m.from.replace('\\', "/");
+        if let Some(rest) = norm_in.strip_prefix(&norm_from) {
+            let target_is_windows = is_windows_path(&m.to);
+            let combined = if target_is_windows {
+                let base = m.to.trim_end_matches(['\\', '/']);
+                let suffix = rest.replace('/', "\\");
+                if suffix.is_empty() || suffix.starts_with('\\') {
+                    format!("{base}{suffix}")
+                } else {
+                    format!("{base}\\{suffix}")
+                }
+            } else {
+                let base = m.to.trim_end_matches('/');
+                if rest.is_empty() || rest.starts_with('/') {
+                    format!("{base}{rest}")
+                } else {
+                    format!("{base}/{rest}")
+                }
+            };
+            return combined;
+        }
+    }
+    path.to_string()
+}
+
+pub fn is_windows_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || path.starts_with("\\\\")
+}
+
+/// Formats a media file path into Premiere Pro's `<ActualMediaFilePath>` / `<FilePath>` convention.
+/// On macOS/POSIX, Premiere prefixes absolute paths with `//` (resulting in `///Users/...`).
+/// On Windows, Premiere stores standard Windows paths (`C:\...`).
+pub fn to_premiere_media_path(path: &str) -> String {
+    if is_windows_path(path) {
+        path.replace('/', "\\")
+    } else if path.starts_with("///") {
+        path.to_string()
+    } else if path.starts_with('/') {
+        format!("//{path}")
+    } else {
+        path.to_string()
+    }
+}
+
+/// Computes a POSIX-style relative path from `project_dir` to `media_path` when both are on the same OS style.
+pub fn compute_relative_path(project_dir: Option<&Path>, media_path: &str) -> Option<String> {
+    let proj_dir = project_dir?;
+    if is_windows_path(media_path) {
+        return None;
+    }
+    let media = Path::new(media_path);
+    if !media.is_absolute() || !proj_dir.is_absolute() {
+        return None;
+    }
+
+    let proj_comps: Vec<Component<'_>> = proj_dir.components().collect();
+    let media_comps: Vec<Component<'_>> = media.components().collect();
+
+    let mut common = 0;
+    while common < proj_comps.len()
+        && common < media_comps.len()
+        && proj_comps[common] == media_comps[common]
+    {
+        common += 1;
+    }
+    if common == 0 {
+        return None;
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    for _ in common..proj_comps.len() {
+        parts.push("..".to_string());
+    }
+    for comp in &media_comps[common..] {
+        parts.push(comp.as_os_str().to_string_lossy().to_string());
+    }
+    Some(parts.join("/"))
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((h << 4) | l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_mac_and_windows_urls() {
+        assert_eq!(
+            decode_pathurl("file:///Users/editor/My%20Videos/clip%201.mp4"),
+            "/Users/editor/My Videos/clip 1.mp4"
+        );
+        assert_eq!(
+            decode_pathurl("file://localhost/Users/editor/test.mp4"),
+            "/Users/editor/test.mp4"
+        );
+        assert_eq!(
+            decode_pathurl("file://localhost/C:/Media/clip%20A.mp4"),
+            r"C:\Media\clip A.mp4"
+        );
+    }
+
+    #[test]
+    fn remaps_mac_to_windows() {
+        let maps = vec![PathMapping {
+            from: "/Volumes/Drive".to_string(),
+            to: r"D:\ClientProject".to_string(),
+        }];
+        assert_eq!(
+            apply_path_mappings("/Volumes/Drive/Footage/A001.mp4", &maps),
+            r"D:\ClientProject\Footage\A001.mp4"
+        );
+    }
+
+    #[test]
+    fn premiere_media_path_format() {
+        assert_eq!(
+            to_premiere_media_path("/Users/editor/clip.mp4"),
+            "///Users/editor/clip.mp4"
+        );
+        assert_eq!(
+            to_premiere_media_path(r"D:\Project\clip.mp4"),
+            r"D:\Project\clip.mp4"
+        );
+    }
+
+    #[test]
+    fn relative_path_works() {
+        assert_eq!(
+            compute_relative_path(
+                Some(Path::new("/Users/editor/proj/prproj")),
+                "/Users/editor/proj/media/clip.mp4"
+            ),
+            Some("../media/clip.mp4".to_string())
+        );
+    }
+}

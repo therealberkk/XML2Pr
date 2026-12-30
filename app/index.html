@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>XML2Pr</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="window">
+      <!-- Quiet native titlebar (centered title, macOS traffic-light safe) -->
+      <header class="titlebar" data-tauri-drag-region>
+        <span class="app-title" data-tauri-drag-region>XML2Pr</span>
+        <button
+          id="btn-settings"
+          class="icon-btn"
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14" />
+            <line x1="4" y1="10" x2="4" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12" y2="3" />
+            <line x1="20" y1="21" x2="20" y2="16" />
+            <line x1="20" y1="12" x2="20" y2="3" />
+            <line x1="2" y1="14" x2="6" y2="14" />
+            <line x1="10" y1="8" x2="14" y2="8" />
+            <line x1="18" y1="16" x2="22" y2="16" />
+          </svg>
+          <span id="settings-dot" class="settings-dot hidden" aria-hidden="true"></span>
+        </button>
+      </header>
+
+      <main class="stage">
+        <div id="error-banner" class="notice notice-error hidden" role="alert"></div>
+
+        <!-- STATE 1: Empty drop canvas -->
+        <section
+          id="empty-state"
+          class="drop-canvas"
+          tabindex="0"
+          role="button"
+          aria-label="Drop or choose a DaVinci Resolve XML file"
+        >
+          <div class="drop-plus" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </div>
+          <p id="drop-heading" class="drop-heading">Drop XML</p>
+          <p id="drop-sub" class="drop-sub">or click to choose</p>
+        </section>
+
+        <!-- STATE 2: Loaded project + miniature timeline -->
+        <section id="loaded-state" class="loaded hidden">
+          <div class="file-row">
+            <div class="file-id">
+              <span id="proj-name" class="file-name">Timeline 1</span>
+              <span id="proj-meta" class="meta-line"></span>
+            </div>
+            <button id="btn-replace" class="text-btn" type="button">Change</button>
+          </div>
+
+          <div id="seq-switcher" class="seq-switcher hidden" role="tablist" aria-label="Sequences"></div>
+
+          <div id="timeline-card" class="timeline-card" aria-label="Timeline preview">
+            <div class="timeline-ruler">
+              <span id="tl-seq-name" class="tl-seq-name"></span>
+              <span id="tl-specs" class="tl-specs"></span>
+            </div>
+            <div id="timeline-tracks" class="timeline-tracks"></div>
+          </div>
+
+          <div id="warnings-box" class="notice notice-warn hidden"></div>
+
+          <div class="dest-row">
+            <span id="dest-label" class="dest-label">Output</span>
+            <button id="btn-change-out" class="dest-path" type="button">
+              <span id="output-name"></span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="convert-bar" class="cta-bar">
+            <button id="btn-convert" class="btn-primary" type="button">Create .prproj</button>
+          </div>
+
+          <div id="done-bar" class="done-bar hidden">
+            <div class="done-info">
+              <svg class="done-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              <span id="done-meta" class="done-meta"></span>
+            </div>
+            <div class="done-actions">
+              <button id="btn-new" class="btn-secondary" type="button">New file</button>
+              <button id="btn-reveal" class="btn-primary" type="button">Show in Folder</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Settings Sheet (Language + Path Mapping) -->
+      <div id="settings-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-backdrop" id="sheet-backdrop"></div>
+        <div class="sheet-panel">
+          <div class="sheet-header">
+            <h2 id="sheet-title">Settings</h2>
+            <button id="btn-close-settings" class="icon-btn" type="button" aria-label="Close">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="setting-row">
+            <span id="lang-label" class="setting-label">Language</span>
+            <div class="segmented" role="group" aria-label="Language">
+              <button id="lang-en" class="seg-btn" type="button">English</button>
+              <button id="lang-tr" class="seg-btn" type="button">Türkçe</button>
+            </div>
+          </div>
+
+          <div class="sheet-divider"></div>
+
+          <div class="mapping-section">
+            <div id="mapping-heading" class="setting-label">Media path remapping</div>
+            <p id="sheet-desc" class="sheet-desc"></p>
+            <div id="mapping-rows" class="mapping-rows"></div>
+          </div>
+
+          <div class="sheet-footer">
+            <button id="btn-add-mapping" class="text-btn" type="button">+ Add mapping</button>
+            <button id="btn-save-settings" class="btn-secondary" type="button">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

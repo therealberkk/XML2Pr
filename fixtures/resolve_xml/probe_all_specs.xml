@@ -1,0 +1,1132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xmeml>
+<xmeml version="4">
+	<project>
+		<name>ProbeAllSpecs</name>
+		<children>
+			<bin>
+				<name>Footage</name>
+				<children>
+					<clip id="masterclip-clip-a">
+						<name>clip_a_30fps.mp4</name>
+						<duration>300</duration>
+						<rate>
+							<timebase>30</timebase>
+							<ntsc>FALSE</ntsc>
+						</rate>
+						<media>
+							<video>
+								<track>
+									<clipitem id="bin-clip-a-v">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate>
+											<timebase>30</timebase>
+											<ntsc>FALSE</ntsc>
+										</rate>
+										<file id="file-clip-a">
+											<name>clip_a_30fps.mp4</name>
+											<pathurl>file://localhost/media/sample/clip_a_30fps.mp4</pathurl>
+											<rate>
+												<timebase>30</timebase>
+												<ntsc>FALSE</ntsc>
+											</rate>
+											<duration>300</duration>
+											<timecode>
+												<rate>
+													<timebase>30</timebase>
+													<ntsc>FALSE</ntsc>
+												</rate>
+												<string>00:00:00:00</string>
+												<frame>0</frame>
+												<displayformat>NDF</displayformat>
+											</timecode>
+											<media>
+												<video>
+													<samplecharacteristics>
+														<rate>
+															<timebase>30</timebase>
+															<ntsc>FALSE</ntsc>
+														</rate>
+														<width>1920</width>
+														<height>1080</height>
+														<anamorphic>FALSE</anamorphic>
+														<pixelaspectratio>square</pixelaspectratio>
+														<fielddominance>none</fielddominance>
+													</samplecharacteristics>
+												</video>
+												<audio>
+													<samplecharacteristics>
+														<depth>16</depth>
+														<samplerate>48000</samplerate>
+													</samplecharacteristics>
+													<channelcount>2</channelcount>
+												</audio>
+											</media>
+										</file>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<track>
+									<clipitem id="bin-clip-a-a1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate>
+											<timebase>30</timebase>
+											<ntsc>FALSE</ntsc>
+										</rate>
+										<file id="file-clip-a"/>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>1</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+								<track>
+									<clipitem id="bin-clip-a-a2">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate>
+											<timebase>30</timebase>
+											<ntsc>FALSE</ntsc>
+										</rate>
+										<file id="file-clip-a"/>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>2</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+							</audio>
+						</media>
+					</clip>
+					<clip id="masterclip-clip-b">
+						<name>clip_b_23976fps.mp4</name>
+						<duration>240</duration>
+						<rate>
+							<timebase>24</timebase>
+							<ntsc>TRUE</ntsc>
+						</rate>
+						<media>
+							<video>
+								<track>
+									<clipitem id="bin-clip-b-v">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>240</duration>
+										<rate>
+											<timebase>24</timebase>
+											<ntsc>TRUE</ntsc>
+										</rate>
+										<file id="file-clip-b">
+											<name>clip_b_23976fps.mp4</name>
+											<pathurl>file://localhost/media/sample/clip_b_23976fps.mp4</pathurl>
+											<rate>
+												<timebase>24</timebase>
+												<ntsc>TRUE</ntsc>
+											</rate>
+											<duration>240</duration>
+											<timecode>
+												<rate>
+													<timebase>24</timebase>
+													<ntsc>TRUE</ntsc>
+												</rate>
+												<string>00:00:00:00</string>
+												<frame>0</frame>
+												<displayformat>NDF</displayformat>
+											</timecode>
+											<media>
+												<video>
+													<samplecharacteristics>
+														<rate>
+															<timebase>24</timebase>
+															<ntsc>TRUE</ntsc>
+														</rate>
+														<width>1920</width>
+														<height>1080</height>
+														<anamorphic>FALSE</anamorphic>
+														<pixelaspectratio>square</pixelaspectratio>
+														<fielddominance>none</fielddominance>
+													</samplecharacteristics>
+												</video>
+												<audio>
+													<samplecharacteristics>
+														<depth>16</depth>
+														<samplerate>48000</samplerate>
+													</samplecharacteristics>
+													<channelcount>2</channelcount>
+												</audio>
+											</media>
+										</file>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<track>
+									<clipitem id="bin-clip-b-a1">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>240</duration>
+										<rate>
+											<timebase>24</timebase>
+											<ntsc>TRUE</ntsc>
+										</rate>
+										<file id="file-clip-b"/>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>1</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+								<track>
+									<clipitem id="bin-clip-b-a2">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>240</duration>
+										<rate>
+											<timebase>24</timebase>
+											<ntsc>TRUE</ntsc>
+										</rate>
+										<file id="file-clip-b"/>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>2</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+							</audio>
+						</media>
+					</clip>
+				</children>
+			</bin>
+
+			<bin>
+				<name>Audio</name>
+				<children>
+					<clip id="masterclip-music">
+						<name>music_stereo.wav</name>
+						<duration>450</duration>
+						<rate>
+							<timebase>30</timebase>
+							<ntsc>FALSE</ntsc>
+						</rate>
+						<media>
+							<audio>
+								<track>
+									<clipitem id="bin-music-a1">
+										<name>music_stereo.wav</name>
+										<duration>450</duration>
+										<rate>
+											<timebase>30</timebase>
+											<ntsc>FALSE</ntsc>
+										</rate>
+										<file id="file-music">
+											<name>music_stereo.wav</name>
+											<pathurl>file://localhost/media/sample/music_stereo.wav</pathurl>
+											<rate>
+												<timebase>30</timebase>
+												<ntsc>FALSE</ntsc>
+											</rate>
+											<duration>450</duration>
+											<timecode>
+												<rate>
+													<timebase>30</timebase>
+													<ntsc>FALSE</ntsc>
+												</rate>
+												<string>00:00:00:00</string>
+												<frame>0</frame>
+												<displayformat>NDF</displayformat>
+											</timecode>
+											<media>
+												<audio>
+													<samplecharacteristics>
+														<depth>16</depth>
+														<samplerate>48000</samplerate>
+													</samplecharacteristics>
+													<channelcount>2</channelcount>
+												</audio>
+											</media>
+										</file>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>1</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+								<track>
+									<clipitem id="bin-music-a2">
+										<name>music_stereo.wav</name>
+										<duration>450</duration>
+										<rate>
+											<timebase>30</timebase>
+											<ntsc>FALSE</ntsc>
+										</rate>
+										<file id="file-music"/>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>2</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+							</audio>
+						</media>
+					</clip>
+					<clip id="masterclip-vo">
+						<name>vo_mono.wav</name>
+						<duration>300</duration>
+						<rate>
+							<timebase>30</timebase>
+							<ntsc>FALSE</ntsc>
+						</rate>
+						<media>
+							<audio>
+								<track>
+									<clipitem id="bin-vo-a1">
+										<name>vo_mono.wav</name>
+										<duration>300</duration>
+										<rate>
+											<timebase>30</timebase>
+											<ntsc>FALSE</ntsc>
+										</rate>
+										<file id="file-vo">
+											<name>vo_mono.wav</name>
+											<pathurl>file://localhost/media/sample/vo_mono.wav</pathurl>
+											<rate>
+												<timebase>30</timebase>
+												<ntsc>FALSE</ntsc>
+											</rate>
+											<duration>300</duration>
+											<timecode>
+												<rate>
+													<timebase>30</timebase>
+													<ntsc>FALSE</ntsc>
+												</rate>
+												<string>00:00:00:00</string>
+												<frame>0</frame>
+												<displayformat>NDF</displayformat>
+											</timecode>
+											<media>
+												<audio>
+													<samplecharacteristics>
+														<depth>16</depth>
+														<samplerate>48000</samplerate>
+													</samplecharacteristics>
+													<channelcount>1</channelcount>
+												</audio>
+											</media>
+										</file>
+										<sourcetrack>
+											<mediatype>audio</mediatype>
+											<trackindex>1</trackindex>
+										</sourcetrack>
+									</clipitem>
+								</track>
+							</audio>
+						</media>
+					</clip>
+				</children>
+			</bin>
+
+			<bin>
+				<name>Sequences</name>
+				<children>
+					<!-- 1. 23.976 fps 1080p -->
+					<sequence id="seq-23976">
+						<name>Seq_01_23976fps_1080p</name>
+						<duration>120</duration>
+						<rate>
+							<timebase>24</timebase>
+							<ntsc>TRUE</ntsc>
+						</rate>
+						<timecode>
+							<rate>
+								<timebase>24</timebase>
+								<ntsc>TRUE</ntsc>
+							</rate>
+							<string>01:00:00:00</string>
+							<frame>86400</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s1-v1-1">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>240</duration>
+										<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+										<start>0</start>
+										<end>120</end>
+										<in>0</in>
+										<out>120</out>
+										<file id="file-clip-b"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format>
+									<samplecharacteristics>
+										<depth>16</depth>
+										<samplerate>48000</samplerate>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s1-a1-1">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>240</duration>
+										<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+										<start>0</start>
+										<end>120</end>
+										<in>0</in>
+										<out>120</out>
+										<file id="file-clip-b"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+									</clipitem>
+								</track>
+								<track>
+									<clipitem id="s1-a2-1">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>240</duration>
+										<rate><timebase>24</timebase><ntsc>TRUE</ntsc></rate>
+										<start>0</start>
+										<end>120</end>
+										<in>0</in>
+										<out>120</out>
+										<file id="file-clip-b"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>2</trackindex></sourcetrack>
+									</clipitem>
+								</track>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 2. 24 fps 1080p -->
+					<sequence id="seq-24">
+						<name>Seq_02_24fps_1080p</name>
+						<duration>120</duration>
+						<rate><timebase>24</timebase><ntsc>FALSE</ntsc></rate>
+						<timecode>
+							<rate><timebase>24</timebase><ntsc>FALSE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>86400</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>24</timebase><ntsc>FALSE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s2-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>240</duration>
+										<rate><timebase>24</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>120</end>
+										<in>0</in>
+										<out>120</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 3. 25 fps 1080p -->
+					<sequence id="seq-25">
+						<name>Seq_03_25fps_1080p</name>
+						<duration>125</duration>
+						<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+						<timecode>
+							<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>90000</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s3-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>250</duration>
+										<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>125</end>
+										<in>0</in>
+										<out>125</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 4. 29.97 DF 1080p -->
+					<sequence id="seq-2997df">
+						<name>Seq_04_2997df_1080p</name>
+						<duration>150</duration>
+						<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+						<timecode>
+							<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+							<string>01;00;00;00</string>
+							<frame>107892</frame>
+							<displayformat>DF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s4-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+										<start>0</start>
+										<end>150</end>
+										<in>0</in>
+										<out>150</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 5. 29.97 NDF 1080p -->
+					<sequence id="seq-2997ndf">
+						<name>Seq_05_2997ndf_1080p</name>
+						<duration>150</duration>
+						<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+						<timecode>
+							<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>108000</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s5-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>TRUE</ntsc></rate>
+										<start>0</start>
+										<end>150</end>
+										<in>0</in>
+										<out>150</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 6. 30 fps 1080p FULL ROUGH CUT PROBE -->
+					<sequence id="seq-30-roughcut">
+						<name>Seq_06_30fps_RoughCut</name>
+						<duration>330</duration>
+						<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+						<timecode>
+							<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>108000</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<marker>
+							<name>Review Point</name>
+							<comment>Rough cut marker test</comment>
+							<in>90</in>
+							<out>-1</out>
+						</marker>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<!-- V1: Cut 1 -> Cross Dissolve -> Cut 2 -> Gap -> Cut 3 (Scale/Opacity/Speed) -->
+								<track>
+									<clipitem id="rc-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>90</end>
+										<in>0</in>
+										<out>90</out>
+										<file id="file-clip-a"/>
+										<link>
+											<linkclipref>rc-v1-1</linkclipref>
+											<mediatype>video</mediatype>
+											<trackindex>1</trackindex>
+											<clipindex>1</clipindex>
+										</link>
+										<link>
+											<linkclipref>rc-a1-1</linkclipref>
+											<mediatype>audio</mediatype>
+											<trackindex>1</trackindex>
+											<clipindex>1</clipindex>
+											<groupindex>1</groupindex>
+										</link>
+										<link>
+											<linkclipref>rc-a2-1</linkclipref>
+											<mediatype>audio</mediatype>
+											<trackindex>2</trackindex>
+											<clipindex>1</clipindex>
+											<groupindex>1</groupindex>
+										</link>
+									</clipitem>
+									<transitionitem>
+										<start>75</start>
+										<end>105</end>
+										<alignment>center</alignment>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<effect>
+											<name>Cross Dissolve</name>
+											<effectid>Cross Dissolve</effectid>
+											<effectcategory>Dissolve</effectcategory>
+											<effecttype>transition</effecttype>
+											<mediatype>video</mediatype>
+											<wipecode>0</wipecode>
+											<wipeaccuracy>100</wipeaccuracy>
+											<startratio>0</startratio>
+											<endratio>1</endratio>
+											<reverse>FALSE</reverse>
+										</effect>
+									</transitionitem>
+									<clipitem id="rc-v1-2">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>90</start>
+										<end>180</end>
+										<in>150</in>
+										<out>240</out>
+										<file id="file-clip-a"/>
+										<link>
+											<linkclipref>rc-v1-2</linkclipref>
+											<mediatype>video</mediatype>
+											<trackindex>1</trackindex>
+											<clipindex>2</clipindex>
+										</link>
+										<link>
+											<linkclipref>rc-a1-2</linkclipref>
+											<mediatype>audio</mediatype>
+											<trackindex>1</trackindex>
+											<clipindex>2</clipindex>
+											<groupindex>1</groupindex>
+										</link>
+										<link>
+											<linkclipref>rc-a2-2</linkclipref>
+											<mediatype>audio</mediatype>
+											<trackindex>2</trackindex>
+											<clipindex>2</clipindex>
+											<groupindex>1</groupindex>
+										</link>
+									</clipitem>
+									<!-- 1 second gap (180..210), then Cut 3 with Transform + Opacity + 50% Speed -->
+									<clipitem id="rc-v1-3">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>210</start>
+										<end>330</end>
+										<in>30</in>
+										<out>90</out>
+										<file id="file-clip-a"/>
+										<filter>
+											<effect>
+												<name>Basic Motion</name>
+												<effectid>basic</effectid>
+												<effectcategory>motion</effectcategory>
+												<effecttype>motion</effecttype>
+												<mediatype>video</mediatype>
+												<parameter>
+													<parameterid>scale</parameterid>
+													<name>Scale</name>
+													<valuemin>0</valuemin>
+													<valuemax>1000</valuemax>
+													<value>120</value>
+												</parameter>
+												<parameter>
+													<parameterid>rotation</parameterid>
+													<name>Rotation</name>
+													<valuemin>-8640</valuemin>
+													<valuemax>8640</valuemax>
+													<value>5</value>
+												</parameter>
+												<parameter>
+													<parameterid>center</parameterid>
+													<name>Center</name>
+													<value>
+														<horiz>0.05</horiz>
+														<vert>-0.05</vert>
+													</value>
+												</parameter>
+											</effect>
+										</filter>
+										<filter>
+											<effect>
+												<name>Opacity</name>
+												<effectid>opacity</effectid>
+												<effectcategory>motion</effectcategory>
+												<effecttype>motion</effecttype>
+												<mediatype>video</mediatype>
+												<parameter>
+													<parameterid>opacity</parameterid>
+													<name>opacity</name>
+													<valuemin>0</valuemin>
+													<valuemax>100</valuemax>
+													<value>75</value>
+												</parameter>
+											</effect>
+										</filter>
+										<filter>
+											<effect>
+												<name>Time Remap</name>
+												<effectid>timeremap</effectid>
+												<effectcategory>motion</effectcategory>
+												<effecttype>motion</effecttype>
+												<mediatype>video</mediatype>
+												<parameter>
+													<parameterid>variablespeed</parameterid>
+													<name>variablespeed</name>
+													<valuemin>0</valuemin>
+													<valuemax>1</valuemax>
+													<value>0</value>
+												</parameter>
+												<parameter>
+													<parameterid>speed</parameterid>
+													<name>speed</name>
+													<valuemin>-100000</valuemin>
+													<valuemax>100000</valuemax>
+													<value>50</value>
+												</parameter>
+												<parameter>
+													<parameterid>reverse</parameterid>
+													<name>reverse</name>
+													<value>FALSE</value>
+												</parameter>
+											</effect>
+										</filter>
+									</clipitem>
+								</track>
+								<!-- V2: Unlinked B-Roll -->
+								<track>
+									<clipitem id="rc-v2-1">
+										<name>clip_b_23976fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>60</start>
+										<end>150</end>
+										<in>30</in>
+										<out>120</out>
+										<file id="file-clip-b"/>
+										<marker>
+											<name>B-Roll Note</name>
+											<comment>Clip marker test</comment>
+											<in>45</in>
+											<out>-1</out>
+										</marker>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format>
+									<samplecharacteristics>
+										<depth>16</depth>
+										<samplerate>48000</samplerate>
+									</samplecharacteristics>
+								</format>
+								<!-- A1 & A2: Linked stereo audio from clip_a -->
+								<track>
+									<clipitem id="rc-a1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>90</end>
+										<in>0</in>
+										<out>90</out>
+										<file id="file-clip-a"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+										<link><linkclipref>rc-v1-1</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link>
+										<link><linkclipref>rc-a1-1</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+										<link><linkclipref>rc-a2-1</linkclipref><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+									</clipitem>
+									<clipitem id="rc-a1-2">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>90</start>
+										<end>180</end>
+										<in>150</in>
+										<out>240</out>
+										<file id="file-clip-a"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+										<link><linkclipref>rc-v1-2</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>2</clipindex></link>
+										<link><linkclipref>rc-a1-2</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>2</clipindex><groupindex>1</groupindex></link>
+										<link><linkclipref>rc-a2-2</linkclipref><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>2</clipindex><groupindex>1</groupindex></link>
+									</clipitem>
+								</track>
+								<track>
+									<clipitem id="rc-a2-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>90</end>
+										<in>0</in>
+										<out>90</out>
+										<file id="file-clip-a"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>2</trackindex></sourcetrack>
+										<link><linkclipref>rc-v1-1</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link>
+										<link><linkclipref>rc-a1-1</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+										<link><linkclipref>rc-a2-1</linkclipref><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+									</clipitem>
+									<clipitem id="rc-a2-2">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>90</start>
+										<end>180</end>
+										<in>150</in>
+										<out>240</out>
+										<file id="file-clip-a"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>2</trackindex></sourcetrack>
+										<link><linkclipref>rc-v1-2</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>2</clipindex></link>
+										<link><linkclipref>rc-a1-2</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>2</clipindex><groupindex>1</groupindex></link>
+										<link><linkclipref>rc-a2-2</linkclipref><mediatype>audio</mediatype><trackindex>2</trackindex><clipindex>2</clipindex><groupindex>1</groupindex></link>
+									</clipitem>
+								</track>
+								<!-- A3 & A4: Stereo music at -12 dB -->
+								<track>
+									<clipitem id="rc-a3-music-l">
+										<name>music_stereo.wav</name>
+										<duration>450</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>330</end>
+										<in>0</in>
+										<out>330</out>
+										<file id="file-music"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+										<filter>
+											<effect>
+												<name>Audio Levels</name>
+												<effectid>audiolevels</effectid>
+												<effectcategory>audiolevels</effectcategory>
+												<effecttype>audiolevels</effecttype>
+												<mediatype>audio</mediatype>
+												<parameter>
+													<parameterid>level</parameterid>
+													<name>Level</name>
+													<valuemin>0</valuemin>
+													<valuemax>3.98109</valuemax>
+													<value>0.25118864</value>
+												</parameter>
+											</effect>
+										</filter>
+										<link><linkclipref>rc-a3-music-l</linkclipref><mediatype>audio</mediatype><trackindex>3</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+										<link><linkclipref>rc-a4-music-r</linkclipref><mediatype>audio</mediatype><trackindex>4</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+									</clipitem>
+								</track>
+								<track>
+									<clipitem id="rc-a4-music-r">
+										<name>music_stereo.wav</name>
+										<duration>450</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>330</end>
+										<in>0</in>
+										<out>330</out>
+										<file id="file-music"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>2</trackindex></sourcetrack>
+										<filter>
+											<effect>
+												<name>Audio Levels</name>
+												<effectid>audiolevels</effectid>
+												<effectcategory>audiolevels</effectcategory>
+												<effecttype>audiolevels</effecttype>
+												<mediatype>audio</mediatype>
+												<parameter>
+													<parameterid>level</parameterid>
+													<name>Level</name>
+													<valuemin>0</valuemin>
+													<valuemax>3.98109</valuemax>
+													<value>0.25118864</value>
+												</parameter>
+											</effect>
+										</filter>
+										<link><linkclipref>rc-a3-music-l</linkclipref><mediatype>audio</mediatype><trackindex>3</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+										<link><linkclipref>rc-a4-music-r</linkclipref><mediatype>audio</mediatype><trackindex>4</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>
+									</clipitem>
+								</track>
+								<!-- A5: Mono VO -->
+								<track>
+									<clipitem id="rc-a5-vo">
+										<name>vo_mono.wav</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>30</start>
+										<end>210</end>
+										<in>0</in>
+										<out>180</out>
+										<file id="file-vo"/>
+										<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+									</clipitem>
+								</track>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 7. 50 fps 1080p -->
+					<sequence id="seq-50">
+						<name>Seq_07_50fps_1080p</name>
+						<duration>250</duration>
+						<rate><timebase>50</timebase><ntsc>FALSE</ntsc></rate>
+						<timecode>
+							<rate><timebase>50</timebase><ntsc>FALSE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>180000</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>50</timebase><ntsc>FALSE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s7-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>500</duration>
+										<rate><timebase>50</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>250</end>
+										<in>0</in>
+										<out>250</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 8. 59.94 DF 1080p -->
+					<sequence id="seq-5994df">
+						<name>Seq_08_5994df_1080p</name>
+						<duration>300</duration>
+						<rate><timebase>60</timebase><ntsc>TRUE</ntsc></rate>
+						<timecode>
+							<rate><timebase>60</timebase><ntsc>TRUE</ntsc></rate>
+							<string>01;00;00;00</string>
+							<frame>215784</frame>
+							<displayformat>DF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>60</timebase><ntsc>TRUE</ntsc></rate>
+										<width>1920</width>
+										<height>1080</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s8-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>600</duration>
+										<rate><timebase>60</timebase><ntsc>TRUE</ntsc></rate>
+										<start>0</start>
+										<end>300</end>
+										<in>0</in>
+										<out>300</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 9. 60 fps 4K UHD -->
+					<sequence id="seq-60-4k">
+						<name>Seq_09_60fps_4K</name>
+						<duration>300</duration>
+						<rate><timebase>60</timebase><ntsc>FALSE</ntsc></rate>
+						<timecode>
+							<rate><timebase>60</timebase><ntsc>FALSE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>216000</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>60</timebase><ntsc>FALSE</ntsc></rate>
+										<width>3840</width>
+										<height>2160</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s9-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>600</duration>
+										<rate><timebase>60</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>300</end>
+										<in>0</in>
+										<out>300</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+
+					<!-- 10. 30 fps Vertical 9:16 (1080x1920) -->
+					<sequence id="seq-30-vertical">
+						<name>Seq_10_30fps_Vertical_9x16</name>
+						<duration>150</duration>
+						<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+						<timecode>
+							<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+							<string>01:00:00:00</string>
+							<frame>108000</frame>
+							<displayformat>NDF</displayformat>
+						</timecode>
+						<media>
+							<video>
+								<format>
+									<samplecharacteristics>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<width>1080</width>
+										<height>1920</height>
+										<anamorphic>FALSE</anamorphic>
+										<pixelaspectratio>square</pixelaspectratio>
+										<fielddominance>none</fielddominance>
+									</samplecharacteristics>
+								</format>
+								<track>
+									<clipitem id="s10-v1-1">
+										<name>clip_a_30fps.mp4</name>
+										<duration>300</duration>
+										<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+										<start>0</start>
+										<end>150</end>
+										<in>0</in>
+										<out>150</out>
+										<file id="file-clip-a"/>
+									</clipitem>
+								</track>
+							</video>
+							<audio>
+								<numOutputChannels>2</numOutputChannels>
+								<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>
+								<track/>
+							</audio>
+						</media>
+					</sequence>
+				</children>
+			</bin>
+		</children>
+	</project>
+</xmeml>

@@ -1,0 +1,11 @@
+[package]
+name = "xml2pr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Convert DaVinci Resolve FCP 7 XML timelines directly into Adobe Premiere Pro (.prproj) projects"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+prproj-core = { path = "../prproj-core" }
+serde_json = "1.0"

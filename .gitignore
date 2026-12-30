@@ -1,0 +1,11 @@
+/target
+app/src-tauri/target
+app/dist
+**/node_modules
+.DS_Store
+*.prproj.out
+/test_output/
+# Local Premiere reference projects & generated dummy media stay local
+fixtures/prproj/
+fixtures/media/
+app/src-tauri/gen/
