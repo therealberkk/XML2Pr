@@ -86,7 +86,7 @@ Exported directly from **DaVinci Resolve 21.2.2** (`1920×1080 @ 30 fps`):
 
 | Source Timeline in DaVinci Resolve `21.2.2` | Converted `.prproj` in Adobe Premiere Pro `27.0.1` |
 | :---: | :---: |
-| <img src="docs/resolve-timeline.png" alt="Source rough cut timeline in DaVinci Resolve 21.2.2" width="100%" /> | *Converted `02_resolve_roughcut.xml` opens with matching `V1–V3`, `A1–A3`, Cross Dissolve, and linked sync — Premiere Pro screenshot coming soon.* |
+| <img src="docs/resolve-timeline.png" alt="Source rough cut timeline in DaVinci Resolve 21.2.2" width="100%" /> | <img src="docs/premiere-timeline.png" alt="Converted .prproj rough cut timeline opened in Adobe Premiere Pro 27.0.1" width="100%" /> |
 
 ---
 

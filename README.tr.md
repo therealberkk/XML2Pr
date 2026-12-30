@@ -86,7 +86,7 @@ Tek projede 10 farklı sekans:
 
 | Kaynak Timeline — DaVinci Resolve `21.2.2` | Dönüştürülmüş `.prproj` — Adobe Premiere Pro `27.0.1` |
 | :---: | :---: |
-| <img src="docs/resolve-timeline.png" alt="DaVinci Resolve 21.2.2 kaynak rough cut zaman çizelgesi" width="100%" /> | *Dönüştürülen `02_resolve_roughcut.xml` dosyası `V1–V3`, `A1–A3`, Cross Dissolve ve ses/görüntü senkronuyla birebir açılır — Premiere Pro ekran görüntüsü yakında eklenecek.* |
+| <img src="docs/resolve-timeline.png" alt="DaVinci Resolve 21.2.2 kaynak rough cut zaman çizelgesi" width="100%" /> | <img src="docs/premiere-timeline.png" alt="Adobe Premiere Pro 27.0.1 içinde açılan dönüştürülmüş .prproj zaman çizelgesi" width="100%" /> |
 
 ---
 
