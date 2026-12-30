@@ -1,0 +1,94 @@
+name: Release (macOS + Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+
+  build-desktop:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            arch: arm64
+            target: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-latest
+            arch: x64
+            target: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin"
+          - platform: windows-latest
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci || npm install
+
+      - name: Build XML2Pr desktop bundle
+        working-directory: app
+        run: npx tauri build ${{ matrix.args }}
+
+      - name: Build XML2Pr CLI
+        run: cargo build --release -p xml2pr ${{ matrix.args }}
+
+      - name: Stage release files
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find app/src-tauri/target -type f \( -name "*.dmg" -o -name "*.msi" -o -name "*-setup.exe" \) -exec cp {} release-assets/ \;
+          if [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            cp target/release/xml2pr.exe "release-assets/xml2pr-cli-windows-${{ matrix.arch }}.exe"
+          else
+            cp "target/${{ matrix.target }}/release/xml2pr" "release-assets/xml2pr-cli-macos-${{ matrix.arch }}"
+          fi
+          ls -lh release-assets
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xml2pr-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-assets/*
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: all-artifacts/*
