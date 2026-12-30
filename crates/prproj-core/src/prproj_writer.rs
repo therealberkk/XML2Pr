@@ -101,12 +101,11 @@ impl Builder {
                     "mType": "Comment"
                 }
             });
-            if let Some(out_f) = m.out_frame {
-                if out_f > m.in_frame {
+            if let Some(out_f) = m.out_frame
+                && out_f > m.in_frame {
                     let dur = fps.frames_to_ticks(out_f - m.in_frame);
                     dva["DVAMarker"]["mDuration"] = serde_json::json!({ "ticks": dur });
                 }
-            }
             let dva_str = escape_xml(&dva.to_string());
             let _ = write!(
                 self.nodes,
@@ -495,7 +494,7 @@ impl Builder {
         let chain_id = self.alloc_id();
         let mut comp_xml = String::new();
         for (i, r) in comp_refs.iter().enumerate() {
-            let _ = write!(comp_xml, "\t\t\t\t<Component Index=\"{i}\" ObjectRef=\"{r}\" />\n");
+            let _ = writeln!(comp_xml, "\t\t\t\t<Component Index=\"{i}\" ObjectRef=\"{r}\" />");
         }
         let default_motion_tags = if default_motion {
             "\t\t<DefaultMotion>true</DefaultMotion>\n\t\t<DefaultMotionComponentID>1</DefaultMotionComponentID>\n"
@@ -692,9 +691,9 @@ impl Builder {
                      \t\t<ChannelIndex>{ch}</ChannelIndex>\n\
                      \t</SecondaryContent>\n"
                 );
-                let _ = write!(
+                let _ = writeln!(
                     sec_refs,
-                    "\t\t\t<SecondaryContentItem Index=\"{ch}\" ObjectRef=\"{sec_id}\" />\n"
+                    "\t\t\t<SecondaryContentItem Index=\"{ch}\" ObjectRef=\"{sec_id}\" />"
                 );
             }
             let ac_id = self.alloc_id();
@@ -730,9 +729,9 @@ impl Builder {
                      \t\t<mSourceChannelIndex>{ch}</mSourceChannelIndex>\n\
                      \t</ClipChannelSerializer>\n"
                 );
-                let _ = write!(
+                let _ = writeln!(
                     ch_items,
-                    "\t\t\t<ClipChannelItem Index=\"{ch}\" ObjectRef=\"{ccs_id}\" />\n"
+                    "\t\t\t<ClipChannelItem Index=\"{ch}\" ObjectRef=\"{ccs_id}\" />"
                 );
             }
             let ccvs_id = self.alloc_id();
@@ -760,16 +759,16 @@ impl Builder {
 
         let mut clips_xml = String::new();
         for (idx, cid) in master_clips.iter().enumerate() {
-            let _ = write!(clips_xml, "\t\t\t<Clip Index=\"{idx}\" ObjectRef=\"{cid}\" />\n");
+            let _ = writeln!(clips_xml, "\t\t\t<Clip Index=\"{idx}\" ObjectRef=\"{cid}\" />");
         }
         let audio_chains_xml = if audio_chains.is_empty() {
             String::new()
         } else {
             let mut inner = String::new();
             for (idx, cid) in audio_chains.iter().enumerate() {
-                let _ = write!(
+                let _ = writeln!(
                     inner,
-                    "\t\t\t<AudioComponentChain Index=\"{idx}\" ObjectRef=\"{cid}\" />\n"
+                    "\t\t\t<AudioComponentChain Index=\"{idx}\" ObjectRef=\"{cid}\" />"
                 );
             }
             format!("\t\t<AudioComponentChains Version=\"1\">\n{inner}\t\t</AudioComponentChains>\n")
@@ -1065,9 +1064,9 @@ impl Builder {
             if !clip_item_ids.is_empty() {
                 clip_items_xml.push_str("\t\t\t\t<TrackItems Version=\"1\">\n");
                 for (i, cid) in clip_item_ids.iter().enumerate() {
-                    let _ = write!(
+                    let _ = writeln!(
                         clip_items_xml,
-                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{cid}\" />\n"
+                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{cid}\" />"
                     );
                 }
                 clip_items_xml.push_str("\t\t\t\t</TrackItems>\n");
@@ -1077,9 +1076,9 @@ impl Builder {
             if !trans_item_ids.is_empty() {
                 trans_items_xml.push_str("\t\t\t\t<TrackItems Version=\"1\">\n");
                 for (i, tid) in trans_item_ids.iter().enumerate() {
-                    let _ = write!(
+                    let _ = writeln!(
                         trans_items_xml,
-                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{tid}\" />\n"
+                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{tid}\" />"
                     );
                 }
                 trans_items_xml.push_str("\t\t\t\t</TrackItems>\n");
@@ -1131,7 +1130,7 @@ impl Builder {
         let vtg_id = self.alloc_id();
         let mut v_track_refs = String::new();
         for (i, uid) in video_track_uids.iter().enumerate() {
-            let _ = write!(v_track_refs, "\t\t\t\t<Track Index=\"{i}\" ObjectURef=\"{uid}\" />\n");
+            let _ = writeln!(v_track_refs, "\t\t\t\t<Track Index=\"{i}\" ObjectURef=\"{uid}\" />");
         }
         let next_v_track_id = video_track_uids.len() + 1;
         let _ = write!(
@@ -1193,9 +1192,9 @@ impl Builder {
                                  \t\t<ChannelIndex>{ch}</ChannelIndex>\n\
                                  \t</SecondaryContent>\n"
                             );
-                            let _ = write!(
+                            let _ = writeln!(
                                 sec_refs,
-                                "\t\t\t<SecondaryContentItem Index=\"{ch}\" ObjectRef=\"{sec_id}\" />\n"
+                                "\t\t\t<SecondaryContentItem Index=\"{ch}\" ObjectRef=\"{sec_id}\" />"
                             );
                         }
                     } else {
@@ -1209,9 +1208,9 @@ impl Builder {
                              \t\t<ChannelIndex>{ch_idx}</ChannelIndex>\n\
                              \t</SecondaryContent>\n"
                         );
-                        let _ = write!(
+                        let _ = writeln!(
                             sec_refs,
-                            "\t\t\t<SecondaryContentItem Index=\"0\" ObjectRef=\"{sec_id}\" />\n"
+                            "\t\t\t<SecondaryContentItem Index=\"0\" ObjectRef=\"{sec_id}\" />"
                         );
                     }
 
@@ -1320,9 +1319,9 @@ impl Builder {
             if !clip_item_ids.is_empty() {
                 clip_items_xml.push_str("\t\t\t\t<TrackItems Version=\"1\">\n");
                 for (i, cid) in clip_item_ids.iter().enumerate() {
-                    let _ = write!(
+                    let _ = writeln!(
                         clip_items_xml,
-                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{cid}\" />\n"
+                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{cid}\" />"
                     );
                 }
                 clip_items_xml.push_str("\t\t\t\t</TrackItems>\n");
@@ -1405,9 +1404,9 @@ impl Builder {
         let inlet_id = self.alloc_id();
         let mut inlet_sources = String::new();
         for (i, uid) in audio_track_uids.iter().enumerate() {
-            let _ = write!(
+            let _ = writeln!(
                 inlet_sources,
-                "\t\t\t<Source Index=\"{i}\" ObjectURef=\"{uid}\" />\n"
+                "\t\t\t<Source Index=\"{i}\" ObjectURef=\"{uid}\" />"
             );
         }
         let _ = write!(
@@ -1449,7 +1448,7 @@ impl Builder {
         let atg_guid = self.alloc_uid();
         let mut a_track_refs = String::new();
         for (i, uid) in audio_track_uids.iter().enumerate() {
-            let _ = write!(a_track_refs, "\t\t\t\t<Track Index=\"{i}\" ObjectURef=\"{uid}\" />\n");
+            let _ = writeln!(a_track_refs, "\t\t\t\t<Track Index=\"{i}\" ObjectURef=\"{uid}\" />");
         }
         let next_a_track_id = audio_track_uids.len() + 2;
         let _ = write!(
@@ -1493,9 +1492,9 @@ impl Builder {
                 let lid = self.alloc_id();
                 let mut items = String::new();
                 for (i, tid) in resolved.iter().enumerate() {
-                    let _ = write!(
+                    let _ = writeln!(
                         items,
-                        "\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{tid}\" />\n"
+                        "\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{tid}\" />"
                     );
                 }
                 let _ = write!(
@@ -1517,7 +1516,7 @@ impl Builder {
         } else {
             let mut inner = String::new();
             for (i, lid) in link_ids.iter().enumerate() {
-                let _ = write!(inner, "\t\t\t\t\t<Link Index=\"{i}\" ObjectRef=\"{lid}\" />\n");
+                let _ = writeln!(inner, "\t\t\t\t\t<Link Index=\"{i}\" ObjectRef=\"{lid}\" />");
             }
             format!("\t\t\t\t<Links Version=\"1\">\n{inner}\t\t\t\t</Links>\n")
         };
@@ -1713,25 +1712,23 @@ impl Builder {
             child_uids.push(cuid);
         }
         for mid in &bin.media_ids {
-            if let Some(mh) = media_handles.get(mid) {
-                if placed_items.insert(mh.clip_project_item_uid.clone()) {
+            if let Some(mh) = media_handles.get(mid)
+                && placed_items.insert(mh.clip_project_item_uid.clone()) {
                     child_uids.push(mh.clip_project_item_uid.clone());
                 }
-            }
         }
         for sid in &bin.sequence_ids {
-            if let Some(suid) = seq_cpi_uids.get(sid) {
-                if placed_items.insert(suid.clone()) {
+            if let Some(suid) = seq_cpi_uids.get(sid)
+                && placed_items.insert(suid.clone()) {
                     child_uids.push(suid.clone());
                 }
-            }
         }
 
         let mut items_xml = String::new();
         for (i, uid) in child_uids.iter().enumerate() {
-            let _ = write!(
+            let _ = writeln!(
                 items_xml,
-                "\t\t\t\t<Item Index=\"{i}\" ObjectURef=\"{uid}\" />\n"
+                "\t\t\t\t<Item Index=\"{i}\" ObjectURef=\"{uid}\" />"
             );
         }
         let bin_name = escape_xml(&bin.name);
@@ -1795,18 +1792,17 @@ pub fn emit_prproj(project: &ProjectIr, opts: &EmitOptions<'_>) -> Result<Emitte
 
     // Place any media not inside a bin directly in Root Bin
     for asset in &project.media {
-        if let Some(mh) = media_handles.get(&asset.id) {
-            if placed_items.insert(mh.clip_project_item_uid.clone()) {
+        if let Some(mh) = media_handles.get(&asset.id)
+            && placed_items.insert(mh.clip_project_item_uid.clone()) {
                 root_item_uids.push(mh.clip_project_item_uid.clone());
             }
-        }
     }
 
     let mut root_bin_items = String::new();
     for (i, uid) in root_item_uids.iter().enumerate() {
-        let _ = write!(
+        let _ = writeln!(
             root_bin_items,
-            "\t\t\t\t<Item Index=\"{i}\" ObjectURef=\"{uid}\" />\n"
+            "\t\t\t\t<Item Index=\"{i}\" ObjectURef=\"{uid}\" />"
         );
     }
 

@@ -13,7 +13,7 @@
 
 <br />
 
-<img src="docs/preview.png" alt="XML2Pr desktop app preview — drop zone and miniature timeline" width="100%" />
+<img src="docs/app-preview.png" alt="XML2Pr desktop app preview — drop zone and miniature timeline" width="100%" />
 
 </div>
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub const TICKS_PER_SECOND: i64 = 254_016_000_000;
 
 /// Premiere's default 0 dB linear gain (0 dB = 10^(-15/20), leaving +15 dB headroom).
-pub const PREMIERE_UNITY_AUDIO_GAIN: f64 = 0.17782794100389228;
+pub const PREMIERE_UNITY_AUDIO_GAIN: f64 = 0.177_827_941_003_892_3;
 
 /// Premiere's default static keyframe timestamp sentinel.
 pub const DEFAULT_KEYFRAME_TIME: i64 = -91_445_760_000_000_000;

@@ -13,7 +13,7 @@
 
 <br />
 
-<img src="docs/preview.png" alt="XML2Pr masaüstü uygulaması önizlemesi" width="100%" />
+<img src="docs/app-preview.png" alt="XML2Pr masaüstü uygulaması önizlemesi" width="100%" />
 
 </div>
 

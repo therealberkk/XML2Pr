@@ -98,11 +98,10 @@ fn parse_dom(xml: &str) -> Result<XmlNode> {
                 }
             }
             Ok(Event::Text(e)) => {
-                if let Some(top) = stack.last_mut() {
-                    if let Ok(t) = e.unescape() {
+                if let Some(top) = stack.last_mut()
+                    && let Ok(t) = e.unescape() {
                         top.text.push_str(&t);
                     }
-                }
             }
             Ok(Event::CData(e)) => {
                 if let Some(top) = stack.last_mut() {
@@ -166,13 +165,11 @@ impl<'a> ParserState<'a> {
     /// Recursively collects all `<file id="...">` definitions across the document first,
     /// so forward/backward `<file id="..."/>` references always resolve regardless of order.
     fn index_all_files(&mut self, node: &XmlNode) {
-        if node.tag == "file" {
-            if let Some(xml_id) = node.attr("id") {
-                if node.child("pathurl").is_some() || node.child("name").is_some() {
+        if node.tag == "file"
+            && let Some(xml_id) = node.attr("id")
+                && (node.child("pathurl").is_some() || node.child("name").is_some()) {
                     self.register_file_node(xml_id, node);
                 }
-            }
-        }
         for ch in &node.children {
             self.index_all_files(ch);
         }
@@ -231,11 +228,10 @@ impl<'a> ParserState<'a> {
                 if let Some(cc) = a.u32_of("channelcount") {
                     audio_channels = cc.max(1);
                 }
-                if let Some(sc) = a.child("samplecharacteristics") {
-                    if let Some(sr) = sc.u32_of("samplerate") {
+                if let Some(sc) = a.child("samplecharacteristics")
+                    && let Some(sr) = sc.u32_of("samplerate") {
                         audio_sample_rate = sr;
                     }
-                }
             }
         }
 
@@ -304,11 +300,10 @@ impl<'a> ParserState<'a> {
                         self.sequences.push(seq);
                     }
                     "clip" => {
-                        if let Some(mid) = self.find_first_file_in_clip(ch) {
-                            if !media_ids.contains(&mid) {
+                        if let Some(mid) = self.find_first_file_in_clip(ch)
+                            && !media_ids.contains(&mid) {
                                 media_ids.push(mid);
                             }
-                        }
                     }
                     _ => {}
                 }
@@ -389,11 +384,9 @@ impl<'a> ParserState<'a> {
                 if let Some(sc) = audio
                     .child("format")
                     .and_then(|f| f.child("samplecharacteristics"))
-                {
-                    if let Some(sr) = sc.u32_of("samplerate") {
+                    && let Some(sr) = sc.u32_of("samplerate") {
                         audio_sample_rate = sr;
                     }
-                }
                 for (t_idx, track_node) in audio.children_named("track").enumerate() {
                     let track = self.parse_audio_track(t_idx, track_node, frame_rate, &mut raw_links);
                     audio_tracks.push(track);
@@ -480,8 +473,8 @@ impl<'a> ParserState<'a> {
                     let mut clip = c.clone();
 
                     // Check preceding transition
-                    if i > 0 {
-                        if let TrackEntry::Transition(tr) = &entries[i - 1] {
+                    if i > 0
+                        && let TrackEntry::Transition(tr) = &entries[i - 1] {
                             let tr_idx = transitions.len().saturating_sub(1);
                             if *start_neg {
                                 clip.start_frame = tr.cut_frame;
@@ -495,11 +488,10 @@ impl<'a> ParserState<'a> {
                                 }
                             }
                         }
-                    }
 
                     // Check following transition
-                    if i + 1 < entries.len() {
-                        if let TrackEntry::Transition(tr) = &entries[i + 1] {
+                    if i + 1 < entries.len()
+                        && let TrackEntry::Transition(tr) = &entries[i + 1] {
                             let next_tr_idx = transitions.len();
                             if *end_neg {
                                 clip.end_frame = tr.cut_frame;
@@ -510,7 +502,6 @@ impl<'a> ParserState<'a> {
                                 clip.tail_transition_idx = Some(next_tr_idx);
                             }
                         }
-                    }
 
                     // Fallback sanity: if end <= start (e.g. malformed -1 without transition), compute from in/out
                     if clip.end_frame <= clip.start_frame {
@@ -522,11 +513,10 @@ impl<'a> ParserState<'a> {
                 }
                 TrackEntry::Transition(tr) => {
                     let mut t = tr.clone();
-                    if let Some(prev) = clips.last() {
-                        if (prev.end_frame - t.cut_frame).abs() <= 1 {
+                    if let Some(prev) = clips.last()
+                        && (prev.end_frame - t.cut_frame).abs() <= 1 {
                             t.has_outgoing_clip = true;
                         }
-                    }
                     transitions.push(t);
                 }
             }
@@ -606,25 +596,23 @@ impl<'a> ParserState<'a> {
                     }
                     "opacity" => {
                         for p in effect.children_named("parameter") {
-                            if p.text_of("parameterid") == Some("opacity") {
-                                if let Some(v) = p.f64_of("value") {
+                            if p.text_of("parameterid") == Some("opacity")
+                                && let Some(v) = p.f64_of("value") {
                                     opacity = v.clamp(0.0, 100.0);
                                 }
-                            }
                         }
                     }
                     "timeremap" => {
                         for p in effect.children_named("parameter") {
                             match p.text_of("parameterid").unwrap_or("") {
                                 "speed" => {
-                                    if let Some(v) = p.f64_of("value") {
-                                        if v.abs() > 0.001 {
+                                    if let Some(v) = p.f64_of("value")
+                                        && v.abs() > 0.001 {
                                             speed = (v.abs()) / 100.0;
                                             if v < 0.0 {
                                                 reverse = true;
                                             }
                                         }
-                                    }
                                 }
                                 "reverse" => {
                                     if let Some(r) = p.bool_of("value") {
@@ -722,7 +710,7 @@ impl<'a> ParserState<'a> {
     ) -> Option<AudioClipItemIr> {
         let file_node = node.child("file")?;
         let media_id = self.resolve_file_ref(file_node)?;
-        let asset_channels = if let Some(asset) = self.media_map.get_mut(&media_id) {
+        let _asset_channels = if let Some(asset) = self.media_map.get_mut(&media_id) {
             asset.has_audio = true;
             asset.audio_channels
         } else {
@@ -760,34 +748,30 @@ impl<'a> ParserState<'a> {
                 match eid {
                     "audiolevels" => {
                         for p in effect.children_named("parameter") {
-                            if p.text_of("parameterid") == Some("level") {
-                                if let Some(v) = p.f64_of("value") {
+                            if p.text_of("parameterid") == Some("level")
+                                && let Some(v) = p.f64_of("value") {
                                     level = v.max(0.0);
                                 }
-                            }
                         }
                     }
                     "audiopan" => {
                         for p in effect.children_named("parameter") {
-                            if p.text_of("parameterid") == Some("pan") {
-                                if let Some(v) = p.f64_of("value") {
+                            if p.text_of("parameterid") == Some("pan")
+                                && let Some(v) = p.f64_of("value") {
                                     pan = v.clamp(-1.0, 1.0);
                                 }
-                            }
                         }
                     }
                     "timeremap" => {
                         for p in effect.children_named("parameter") {
-                            if p.text_of("parameterid") == Some("speed") {
-                                if let Some(v) = p.f64_of("value") {
-                                    if v.abs() > 0.001 {
+                            if p.text_of("parameterid") == Some("speed")
+                                && let Some(v) = p.f64_of("value")
+                                    && v.abs() > 0.001 {
                                         speed = v.abs() / 100.0;
                                         if v < 0.0 {
                                             reverse = true;
                                         }
                                     }
-                                }
-                            }
                         }
                     }
                     _ => {}
@@ -798,10 +782,8 @@ impl<'a> ParserState<'a> {
         collect_links(node, &xml_id, raw_links);
         let markers = parse_markers(node);
 
-        // If asset is mono, always 1 channel. If stereo and this XML track represents one split
-        // channel (linked to another audio track of same file), Premiere's single AudioClipTrackItem
-        // carries 1 channel; Resolve's single-track stereo export carries 2 channels on trackindex=1.
-        let channel_count = if asset_channels <= 1 { 1 } else { 1 };
+        // Refined after full sequence link resolution in `parse_fcp7_xml`.
+        let channel_count = 1;
 
         Some(AudioClipItemIr {
             xml_id,
@@ -1034,11 +1016,10 @@ pub fn parse_fcp7_xml(xml: &str, mappings: &[PathMapping]) -> Result<ProjectIr> 
             for (mid, chs) in per_media {
                 if chs.len() >= 2 {
                     for id in &lg.clip_xml_ids {
-                        if let Some((m, _)) = audio_ch_by_id.get(id) {
-                            if m == mid {
+                        if let Some((m, _)) = audio_ch_by_id.get(id)
+                            && m == mid {
                                 split_stereo_ids.insert(id.clone());
                             }
-                        }
                     }
                 }
             }

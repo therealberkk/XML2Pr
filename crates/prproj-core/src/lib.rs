@@ -51,11 +51,10 @@ pub fn convert_file(
     };
     let emitted = emit_prproj(&ir, &emit_opts)?;
 
-    if let Some(parent) = output_path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = output_path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     std::fs::write(output_path, &emitted.gzipped)?;
 
     let total_objects = emitted.validation.object_id_count + emitted.validation.object_uid_count;
