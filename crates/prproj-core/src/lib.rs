@@ -1,6 +1,7 @@
 pub mod error;
 pub mod fcp7_parser;
 pub mod ir;
+pub mod otio_parser;
 pub mod path_map;
 pub mod prproj_writer;
 pub mod time;
@@ -29,21 +30,48 @@ impl Default for ConvertOptions {
     }
 }
 
-/// Parses a DaVinci Resolve / FCP7 XML file without writing output, returning summary info for UI preview.
+/// Auto-detects and parses either an FCP 7 XML (`.xml`) or OpenTimelineIO (`.otio`) timeline file.
+pub fn parse_timeline_file(input_path: &Path, mappings: &[PathMapping]) -> Result<ProjectIr> {
+    let raw = std::fs::read_to_string(input_path)?;
+    let is_otio = input_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("otio"))
+        .unwrap_or(false)
+        || raw.trim_start().starts_with('{');
+
+    if is_otio {
+        let mut ir = otio_parser::parse_otio_json(&raw, mappings)?;
+        if ir.name == "OTIO Timeline"
+            && let Some(stem) = input_path.file_stem().and_then(|s| s.to_str())
+            && !stem.is_empty()
+        {
+            ir.name = stem.to_string();
+            if let Some(first_seq) = ir.sequences.first_mut()
+                && first_seq.name == "OTIO Timeline"
+            {
+                first_seq.name = stem.to_string();
+            }
+        }
+        Ok(ir)
+    } else {
+        fcp7_parser::parse_fcp7_xml(&raw, mappings)
+    }
+}
+
+/// Parses a DaVinci Resolve FCP 7 XML (`.xml`) or OpenTimelineIO (`.otio`) file without writing output.
 pub fn inspect_xml_file(input_path: &Path, mappings: &[PathMapping]) -> Result<ConversionReport> {
-    let xml = std::fs::read_to_string(input_path)?;
-    let ir = fcp7_parser::parse_fcp7_xml(&xml, mappings)?;
+    let ir = parse_timeline_file(input_path, mappings)?;
     Ok(summarize_ir(&ir, 0, 0))
 }
 
-/// Converts a DaVinci Resolve / FCP7 XML file into a validated, GZip-compressed `.prproj` file.
+/// Converts a DaVinci Resolve FCP 7 XML (`.xml`) or OpenTimelineIO (`.otio`) file into a validated `.prproj`.
 pub fn convert_file(
     input_path: &Path,
     output_path: &Path,
     options: &ConvertOptions,
 ) -> Result<ConversionReport> {
-    let xml = std::fs::read_to_string(input_path)?;
-    let ir = fcp7_parser::parse_fcp7_xml(&xml, &options.path_mappings)?;
+    let ir = parse_timeline_file(input_path, &options.path_mappings)?;
 
     let emit_opts = EmitOptions {
         project_version: options.project_version,
@@ -73,7 +101,9 @@ fn summarize_ir(
             let duration_seconds = (s.duration_frames as f64) / s.frame_rate.fps_f64();
             let video_clip_count = s.video_tracks.iter().map(|t| t.clips.len()).sum();
             let audio_clip_count = s.audio_tracks.iter().map(|t| t.clips.len()).sum();
-            let transition_count = s.video_tracks.iter().map(|t| t.transitions.len()).sum();
+            let video_transitions: usize = s.video_tracks.iter().map(|t| t.transitions.len()).sum();
+            let audio_transitions: usize = s.audio_tracks.iter().map(|t| t.transitions.len()).sum();
+            let transition_count = video_transitions + audio_transitions;
             let clip_markers: usize = s
                 .video_tracks
                 .iter()
@@ -204,5 +234,473 @@ mod tests {
         assert!(emitted.xml.contains("4233600000"));  // 60 fps
         assert!(emitted.xml.contains("0,0,3840,2160")); // 4K
         assert!(emitted.xml.contains("0,0,1080,1920")); // 9:16 Vertical
+    }
+
+    #[test]
+    fn converts_position_scale_rotation_and_opacity_keyframes() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmeml version="5">
+  <sequence id="seq-kf">
+    <name>KF Test</name>
+    <duration>210</duration>
+    <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+    <media>
+      <video>
+        <format><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></format>
+        <track>
+          <clipitem id="c1">
+            <name>clip.mp4</name>
+            <duration>300</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>120</start><end>210</end><in>60</in><out>150</out>
+            <file id="f1">
+              <name>clip.mp4</name>
+              <pathurl>file:///media/sample/clip.mp4</pathurl>
+              <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+              <duration>300</duration>
+              <media><video><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></video></media>
+            </file>
+            <filter><effect><effectid>basic</effectid>
+              <parameter><parameterid>scale</parameterid><value>100</value>
+                <keyframe><when>60</when><value>100</value></keyframe>
+                <keyframe><when>120</when><value>150</value></keyframe>
+              </parameter>
+              <parameter><parameterid>rotation</parameterid><value>0</value>
+                <keyframe><when>60</when><value>0</value></keyframe>
+                <keyframe><when>120</when><value>15</value></keyframe>
+              </parameter>
+              <parameter><parameterid>center</parameterid><value><horiz>0</horiz><vert>0</vert></value>
+                <keyframe><when>60</when><value><horiz>0</horiz><vert>0</vert></value></keyframe>
+                <keyframe><when>120</when><value><horiz>0.1</horiz><vert>-0.2</vert></value></keyframe>
+              </parameter>
+            </effect></filter>
+            <filter><effect><effectid>opacity</effectid>
+              <parameter><parameterid>opacity</parameterid><value>100</value>
+                <keyframe><when>60</when><value>100</value></keyframe>
+                <keyframe><when>120</when><value>25</value></keyframe>
+              </parameter>
+            </effect></filter>
+          </clipitem>
+        </track>
+      </video>
+    </media>
+  </sequence>
+</xmeml>"#;
+
+        let ir = fcp7_parser::parse_fcp7_xml(xml, &[]).expect("parse keyframed xml");
+        let clip = &ir.sequences[0].video_tracks[0].clips[0];
+        assert_eq!(clip.motion.scale_keyframes.len(), 2);
+        assert_eq!(clip.motion.rotation_keyframes.len(), 2);
+        assert_eq!(clip.motion.center_keyframes.len(), 2);
+        assert_eq!(clip.opacity_keyframes.len(), 2);
+        assert!(!clip.motion.is_default());
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit & validate keyframes");
+        assert!(emitted.xml.contains("<IsTimeVarying>true</IsTimeVarying>"));
+        // frame 60 @ 30fps = 508032000000, frame 120 @ 30fps = 1016064000000
+        assert!(emitted.xml.contains("508032000000,100.000000"));
+        assert!(emitted.xml.contains("1016064000000,150.000000"));
+        assert!(emitted.xml.contains("1016064000000,0.6000000000:0.3000000000"));
+        assert!(emitted.xml.contains("1016064000000,25.000000"));
+    }
+
+    #[test]
+    fn converts_audio_keyframes_and_constant_power_crossfade() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmeml version="5">
+  <sequence id="seq-aud">
+    <name>Audio Test</name>
+    <duration>160</duration>
+    <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+    <media>
+      <video><format><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></format><track/></video>
+      <audio>
+        <track>
+          <clipitem id="a1">
+            <name>song.wav</name>
+            <duration>300</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>0</start><end>-1</end><in>0</in><out>42</out>
+            <file id="fa">
+              <name>song.wav</name>
+              <pathurl>file:///media/sample/song.wav</pathurl>
+              <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+              <duration>300</duration>
+              <media><audio><channelcount>2</channelcount></audio></media>
+            </file>
+            <sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+          </clipitem>
+          <transitionitem>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>37</start><end>47</end><alignment>center</alignment>
+            <name>Transition</name>
+          </transitionitem>
+          <clipitem id="a2">
+            <name>song.wav</name>
+            <duration>300</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>-1</start><end>160</end><in>63</in><out>181</out>
+            <file id="fa"/>
+            <sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>
+            <filter><effect><effectid>audiolevels</effectid>
+              <parameter><parameterid>level</parameterid><value>1</value>
+                <keyframe><when>80</when><value>0.251189</value></keyframe>
+                <keyframe><when>120</when><value>1</value></keyframe>
+              </parameter>
+            </effect></filter>
+          </clipitem>
+        </track>
+      </audio>
+    </media>
+  </sequence>
+</xmeml>"#;
+
+        let ir = fcp7_parser::parse_fcp7_xml(xml, &[]).expect("parse audio xml");
+        let trk = &ir.sequences[0].audio_tracks[0];
+        assert_eq!(trk.transitions.len(), 1);
+        assert_eq!(trk.transitions[0].name, "Constant Power");
+        assert_eq!(trk.clips[0].end_frame, 42);
+        assert_eq!(trk.clips[1].start_frame, 42);
+        assert_eq!(trk.clips[1].in_frame, 68);
+        assert_eq!(trk.clips[1].level_keyframes.len(), 2);
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit & validate audio");
+        assert!(emitted.xml.contains("<AudioTransitionTrackItem"));
+        assert!(emitted.xml.contains("<MatchName>Constant Power</MatchName>"));
+        assert!(emitted.xml.contains("<TailTransition"));
+        assert!(emitted.xml.contains("<HeadTransition"));
+        assert!(emitted.xml.contains("0.0446684")); // -12 dB scaled to Premiere headroom
+    }
+
+    #[test]
+    fn converts_otio_timeline_with_gaps_transitions_and_timewarp() {
+        let otio = r#"{
+          "OTIO_SCHEMA": "Timeline.1",
+          "name": "OTIO Rough Cut",
+          "global_start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 86400.0},
+          "metadata": {
+            "Resolve_OTIO": {
+              "Timeline Resolution Width": 3840,
+              "Timeline Resolution Height": 2160
+            }
+          },
+          "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "markers": [
+              {
+                "OTIO_SCHEMA": "Marker.2",
+                "name": "Check Cut",
+                "comment": "OTIO marker",
+                "marked_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0},
+                  "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0}
+                }
+              }
+            ],
+            "children": [
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "name": "V1",
+                "kind": "Video",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Clip.1",
+                    "name": "A001.mov",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 10.0},
+                      "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0}
+                    },
+                    "media_references": {
+                      "DEFAULT_MEDIA": {
+                        "OTIO_SCHEMA": "ExternalReference.1",
+                        "target_url": "file:///media/sample/A001.mov",
+                        "available_range": {
+                          "OTIO_SCHEMA": "TimeRange.1",
+                          "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0},
+                          "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 240.0}
+                        }
+                      }
+                    },
+                    "active_media_reference_key": "DEFAULT_MEDIA"
+                  },
+                  {
+                    "OTIO_SCHEMA": "Transition.1",
+                    "name": "Cross Dissolve",
+                    "transition_type": "SMPTE_Dissolve",
+                    "in_offset": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 6.0},
+                    "out_offset": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 6.0}
+                  },
+                  {
+                    "OTIO_SCHEMA": "Clip.1",
+                    "name": "A002.mov",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0},
+                      "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 72.0}
+                    },
+                    "effects": [
+                      {"OTIO_SCHEMA": "LinearTimeWarp.1", "time_scalar": 0.5}
+                    ],
+                    "media_reference": {
+                      "OTIO_SCHEMA": "ExternalReference.1",
+                      "target_url": "file:///media/sample/A002.mov"
+                    }
+                  }
+                ]
+              },
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "name": "A1",
+                "kind": "Audio",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Gap.1",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0},
+                      "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0}
+                    }
+                  },
+                  {
+                    "OTIO_SCHEMA": "Clip.1",
+                    "name": "music.wav",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0},
+                      "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 96.0}
+                    },
+                    "media_reference": {
+                      "OTIO_SCHEMA": "ExternalReference.1",
+                      "target_url": "file:///media/sample/music.wav"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }"#;
+
+        let ir = otio_parser::parse_otio_json(otio, &[]).expect("parse otio");
+        assert_eq!(ir.sequences.len(), 1);
+        let seq = &ir.sequences[0];
+        assert_eq!(seq.width, 3840);
+        assert_eq!(seq.height, 2160);
+        assert_eq!(seq.video_tracks[0].clips.len(), 2);
+        assert_eq!(seq.video_tracks[0].transitions.len(), 1);
+        assert_eq!(seq.audio_tracks[0].clips[0].start_frame, 24);
+        assert_eq!(seq.markers.len(), 1);
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit & validate otio");
+        assert!(emitted.xml.contains("0,0,3840,2160"));
+        assert!(emitted.xml.contains("10584000000")); // 24 fps
+        assert!(emitted.xml.contains("<PlaybackSpeed>0.500000</PlaybackSpeed>"));
+        assert!(emitted.xml.contains("Check Cut"));
+    }
+
+    #[test]
+    fn converts_fcp7_nested_sequence_and_speed_ramp() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmeml version="5">
+  <sequence id="main-seq">
+    <name>Main Timeline</name>
+    <duration>220</duration>
+    <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+    <media>
+      <video>
+        <format><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></format>
+        <track>
+          <clipitem id="nest-v1">
+            <name>Nested Sequence 01</name>
+            <duration>100</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>0</start><end>100</end><in>0</in><out>100</out>
+            <sequence id="inner-seq">
+              <name>Nested Sequence 01</name>
+              <duration>100</duration>
+              <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+              <media>
+                <video>
+                  <format><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></format>
+                  <track>
+                    <clipitem id="inner-c1">
+                      <name>a.mp4</name>
+                      <duration>300</duration>
+                      <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+                      <start>0</start><end>100</end><in>0</in><out>100</out>
+                      <file id="f-a">
+                        <name>a.mp4</name>
+                        <pathurl>file:///media/sample/a.mp4</pathurl>
+                        <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+                        <duration>300</duration>
+                        <media><video><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></video></media>
+                      </file>
+                    </clipitem>
+                  </track>
+                </video>
+                <audio><track/></audio>
+              </media>
+            </sequence>
+          </clipitem>
+          <clipitem id="ramp-v1">
+            <name>c.mp4</name>
+            <duration>152</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>100</start><end>152</end><in>99</in><out>151</out>
+            <file id="f-c">
+              <name>c.mp4</name>
+              <pathurl>file:///media/sample/c.mp4</pathurl>
+              <rate><timebase>60</timebase><ntsc>FALSE</ntsc></rate>
+              <duration>600</duration>
+              <media><video><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></video></media>
+            </file>
+            <filter>
+              <effect>
+                <name>Time Remap</name>
+                <effectid>timeremap</effectid>
+                <parameter><parameterid>variablespeed</parameterid><value>1</value></parameter>
+                <parameter><parameterid>speed</parameterid><value>196.961</value></parameter>
+                <parameter><parameterid>graphdict</parameterid>
+                  <keyframe><when>0</when><value>0</value></keyframe>
+                  <keyframe><when>99</when><value>236.077</value></keyframe>
+                  <keyframe><when>112</when><value>269</value></keyframe>
+                  <keyframe><when>130</when><value>278</value></keyframe>
+                  <keyframe><when>152</when><value>300</value></keyframe>
+                </parameter>
+              </effect>
+            </filter>
+          </clipitem>
+        </track>
+      </video>
+      <audio><track/></audio>
+    </media>
+  </sequence>
+</xmeml>"#;
+
+        let ir = fcp7_parser::parse_fcp7_xml(xml, &[]).expect("parse nested + speed ramp xml");
+        assert_eq!(ir.sequences.len(), 2);
+        let main = ir.sequences.iter().find(|s| s.id == "main-seq").unwrap();
+        assert_eq!(
+            main.video_tracks[0].clips[0].nested_sequence_id.as_deref(),
+            Some("inner-seq")
+        );
+        assert_eq!(main.video_tracks[0].clips[1].time_remap_keyframes.len(), 5);
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit nested + ramp");
+        assert!(emitted.xml.contains("<TimeRemapping ObjectID="));
+        assert!(emitted.xml.contains("<TimeComponentParam ObjectID="));
+        assert!(emitted.xml.contains("948326400000,8.9666666666666668,6,0,0,0,0,0;"));
+        assert!(emitted.xml.contains("<Name>Nested Sequence 01</Name>"));
+    }
+
+    #[test]
+    fn converts_otio_compound_clip_and_speed_ramp() {
+        let otio = r#"{
+          "OTIO_SCHEMA": "Timeline.1",
+          "name": "Resolve OTIO Full",
+          "global_start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 108000.0},
+          "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "children": [
+              {
+                "OTIO_SCHEMA": "Track.1",
+                "name": "Video 1",
+                "kind": "Video",
+                "children": [
+                  {
+                    "OTIO_SCHEMA": "Stack.1",
+                    "name": "Compound Clip 1",
+                    "metadata": {"Resolve_OTIO": {"Sequence Fps": 30.0, "Sequence ID": "{comp-1}"}},
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0},
+                      "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 60.0}
+                    },
+                    "children": [
+                      {
+                        "OTIO_SCHEMA": "Track.1",
+                        "kind": "Video",
+                        "children": [
+                          {
+                            "OTIO_SCHEMA": "Clip.2",
+                            "name": "inner.mp4",
+                            "source_range": {
+                              "OTIO_SCHEMA": "TimeRange.1",
+                              "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0},
+                              "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 60.0}
+                            },
+                            "media_references": {
+                              "DEFAULT_MEDIA": {
+                                "OTIO_SCHEMA": "ExternalReference.1",
+                                "target_url": "/media/sample/inner.mp4",
+                                "available_range": {
+                                  "OTIO_SCHEMA": "TimeRange.1",
+                                  "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0},
+                                  "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 300.0}
+                                }
+                              }
+                            },
+                            "active_media_reference_key": "DEFAULT_MEDIA"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "OTIO_SCHEMA": "Clip.2",
+                    "name": "ramp.mp4",
+                    "source_range": {
+                      "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 236.0769230769231},
+                      "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 52.0}
+                    },
+                    "effects": [
+                      {
+                        "OTIO_SCHEMA": "TimeEffect.1",
+                        "metadata": {
+                          "Resolve_OTIO": {
+                            "Key Frames": [
+                              [0.0, 0.0, false, 0.0, 0.0, 0.0, 0.0],
+                              [3.7602150537634406, 8.966666666666667, false, 0.0, 0.0, 0.0, 0.0],
+                              [4.36021505376344, 9.266666666666666, false, 0.0, 0.0, 0.0, 0.0],
+                              [5.06021505376344, 9.966666666666667, false, 0.0, 0.0, 0.0, 0.0]
+                            ],
+                            "Speed Ratio": 1.9696
+                          }
+                        }
+                      }
+                    ],
+                    "media_references": {
+                      "DEFAULT_MEDIA": {
+                        "OTIO_SCHEMA": "ExternalReference.1",
+                        "target_url": "/media/sample/ramp.mp4",
+                        "available_range": {
+                          "OTIO_SCHEMA": "TimeRange.1",
+                          "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 60.0, "value": 0.0},
+                          "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 60.0, "value": 600.0}
+                        }
+                      }
+                    },
+                    "active_media_reference_key": "DEFAULT_MEDIA"
+                  }
+                ]
+              }
+            ]
+          }
+        }"#;
+
+        let ir = otio_parser::parse_otio_json(otio, &[]).expect("parse otio compound + ramp");
+        assert_eq!(ir.sequences.len(), 2);
+        let main = &ir.sequences[0];
+        assert!(main.video_tracks[0].clips[0].nested_sequence_id.is_some());
+        let ramp = &main.video_tracks[0].clips[1];
+        assert_eq!(ramp.in_frame, 99);
+        assert_eq!(ramp.out_frame, 151);
+        assert_eq!(ramp.time_remap_keyframes.len(), 5);
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit otio compound + ramp");
+        assert!(emitted.xml.contains("<TimeRemapping ObjectID="));
+        assert!(emitted.xml.contains("<Name>Compound Clip 1</Name>"));
     }
 }

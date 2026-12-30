@@ -1,18 +1,19 @@
 use clap::Parser;
 use prproj_core::{convert_file, inspect_xml_file, ConvertOptions, PathMapping};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "xml2pr",
     version,
-    about = "Convert DaVinci Resolve FCP 7 XML (.xml) timelines directly into Adobe Premiere Pro (.prproj) projects"
+    about = "Convert FCP 7 XML (.xml) or OpenTimelineIO (.otio) timelines directly into Adobe Premiere Pro (.prproj) projects"
 )]
 struct Args {
-    /// Input DaVinci Resolve FCP7 XML file (.xml)
-    input: PathBuf,
+    /// One or more input .xml / .otio files, or folders containing them
+    #[arg(required = true)]
+    inputs: Vec<PathBuf>,
 
-    /// Output Premiere Pro project file (.prproj). Defaults to <input_stem>.prproj
+    /// Output .prproj file (single input) or output directory (batch mode)
     #[arg(short, long)]
     output: Option<PathBuf>,
 
@@ -20,17 +21,46 @@ struct Args {
     #[arg(long = "map-path", value_name = "FROM=TO")]
     map_paths: Vec<String>,
 
-    /// Premiere Pro internal schema Version attribute (default: 46; auto-upgrades in all future Premiere versions)
+    /// Premiere Pro internal schema Version attribute (default: 46)
     #[arg(long, default_value_t = 46)]
     schema_version: u32,
 
-    /// Inspect input XML only without writing a .prproj file
+    /// Inspect input timelines only without writing .prproj files
     #[arg(long)]
     inspect: bool,
 
     /// Output report as JSON
     #[arg(long)]
     json: bool,
+}
+
+fn collect_input_files(raw_inputs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for p in raw_inputs {
+        if p.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(p) {
+                let mut dir_files: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|path| is_supported_timeline(path))
+                    .collect();
+                dir_files.sort();
+                files.extend(dir_files);
+            }
+        } else {
+            files.push(p.clone());
+        }
+    }
+    files
+}
+
+fn is_supported_timeline(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("xml") || e.eq_ignore_ascii_case("otio"))
+            .unwrap_or(false)
 }
 
 fn main() {
@@ -49,32 +79,95 @@ fn main() {
         }
     }
 
+    let files = collect_input_files(&args.inputs);
+    if files.is_empty() {
+        eprintln!("Error: no .xml or .otio files found.");
+        std::process::exit(1);
+    }
+
+    let batch_mode = files.len() > 1 || args.inputs.iter().any(|p| p.is_dir());
+
     if args.inspect {
-        match inspect_xml_file(&args.input, &mappings) {
-            Ok(report) => print_report(&report, None, args.json),
-            Err(e) => {
-                eprintln!("Error: {e}");
-                std::process::exit(1);
+        let mut reports = Vec::new();
+        for f in &files {
+            match inspect_xml_file(f, &mappings) {
+                Ok(r) => {
+                    if args.json {
+                        reports.push(r);
+                    } else {
+                        print_report(&r, None, false);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Error inspecting {}: {e}", f.display());
+                    std::process::exit(1);
+                }
+            }
+        }
+        if args.json {
+            if reports.len() == 1 {
+                println!("{}", serde_json::to_string_pretty(&reports[0]).unwrap());
+            } else {
+                println!("{}", serde_json::to_string_pretty(&reports).unwrap());
             }
         }
         return;
     }
-
-    let output = args
-        .output
-        .unwrap_or_else(|| args.input.with_extension("prproj"));
 
     let opts = ConvertOptions {
         path_mappings: mappings,
         project_version: args.schema_version,
     };
 
-    match convert_file(&args.input, &output, &opts) {
-        Ok(report) => print_report(&report, Some(&output), args.json),
-        Err(e) => {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
+    let mut ok_count = 0usize;
+    let mut err_count = 0usize;
+    let mut json_reports = Vec::new();
+
+    for f in &files {
+        let out_path = if batch_mode {
+            if let Some(ref out_dir) = args.output {
+                let stem = f.file_stem().unwrap_or_default().to_string_lossy();
+                out_dir.join(format!("{stem}.prproj"))
+            } else {
+                f.with_extension("prproj")
+            }
+        } else {
+            args.output
+                .clone()
+                .unwrap_or_else(|| f.with_extension("prproj"))
+        };
+
+        match convert_file(f, &out_path, &opts) {
+            Ok(report) => {
+                ok_count += 1;
+                if args.json {
+                    json_reports.push(report);
+                } else {
+                    print_report(&report, Some(&out_path), false);
+                }
+            }
+            Err(e) => {
+                err_count += 1;
+                eprintln!("Error converting {}: {e}", f.display());
+            }
         }
+    }
+
+    if args.json {
+        if json_reports.len() == 1 {
+            println!("{}", serde_json::to_string_pretty(&json_reports[0]).unwrap());
+        } else {
+            println!("{}", serde_json::to_string_pretty(&json_reports).unwrap());
+        }
+    } else if batch_mode {
+        println!(
+            "Batch complete: {ok_count}/{} converted ({err_count} failed).",
+            files.len()
+        );
+    }
+
+    if err_count > 0 {
+        std::process::exit(1);
     }
 }
 

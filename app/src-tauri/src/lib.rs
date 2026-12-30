@@ -16,6 +16,23 @@ struct ConvertResponse {
     elapsed_ms: u64,
 }
 
+#[derive(Debug, Serialize)]
+struct BatchItemResult {
+    input_path: String,
+    output_path: Option<String>,
+    ok: bool,
+    output_bytes: usize,
+    error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct BatchConvertResponse {
+    results: Vec<BatchItemResult>,
+    succeeded: usize,
+    failed: usize,
+    elapsed_ms: u64,
+}
+
 #[tauri::command]
 fn inspect_xml(
     input_path: String,
@@ -54,6 +71,65 @@ fn convert_xml(
 }
 
 #[tauri::command]
+fn convert_batch(
+    input_paths: Vec<String>,
+    output_dir: Option<String>,
+    path_mappings: Vec<PathMapping>,
+    project_version: Option<u32>,
+) -> BatchConvertResponse {
+    let start = Instant::now();
+    let opts = ConvertOptions {
+        path_mappings,
+        project_version: project_version.unwrap_or(46),
+    };
+    let custom_dir = output_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+
+    let mut results = Vec::with_capacity(input_paths.len());
+    let mut succeeded = 0usize;
+    let mut failed = 0usize;
+
+    for raw in input_paths {
+        let input = PathBuf::from(&raw);
+        let output = if let Some(ref dir) = custom_dir {
+            let stem = input.file_stem().unwrap_or_default().to_string_lossy();
+            dir.join(format!("{stem}.prproj"))
+        } else {
+            input.with_extension("prproj")
+        };
+
+        match convert_file(&input, &output, &opts) {
+            Ok(report) => {
+                succeeded += 1;
+                results.push(BatchItemResult {
+                    input_path: raw,
+                    output_path: Some(output.to_string_lossy().into_owned()),
+                    ok: true,
+                    output_bytes: report.output_bytes,
+                    error: None,
+                });
+            }
+            Err(e) => {
+                failed += 1;
+                results.push(BatchItemResult {
+                    input_path: raw,
+                    output_path: None,
+                    ok: false,
+                    output_bytes: 0,
+                    error: Some(e.to_string()),
+                });
+            }
+        }
+    }
+
+    BatchConvertResponse {
+        results,
+        succeeded,
+        failed,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+    }
+}
+
+#[tauri::command]
 fn reveal_in_folder(path: String) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| e.to_string())
 }
@@ -66,6 +142,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             inspect_xml,
             convert_xml,
+            convert_batch,
             reveal_in_folder
         ])
         .run(tauri::generate_context!())

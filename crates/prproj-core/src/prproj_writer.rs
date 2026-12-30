@@ -54,6 +54,18 @@ struct MediaHandles {
     height: u32,
 }
 
+struct SequenceHandles {
+    master_clip_uid: String,
+    clip_project_item_uid: String,
+    video_source_id: u32,
+    audio_source_id: u32,
+    markers_id: u32,
+    frame_rate: FrameRate,
+    audio_sample_rate: u32,
+    width: u32,
+    height: u32,
+}
+
 struct Builder {
     next_id: u32,
     next_seq_id: u32,
@@ -266,13 +278,34 @@ impl Builder {
         panner_id
     }
 
-    fn emit_clip_audio_volume_chain(&mut self, linear_level: f64, stereo: bool, audio_rate: i64) -> u32 {
+    fn emit_clip_audio_volume_chain(
+        &mut self,
+        linear_level: f64,
+        level_keyframes: &[ScalarKeyframe],
+        clip_fps: FrameRate,
+        stereo: bool,
+        audio_rate: i64,
+    ) -> u32 {
         let mute_param = self.alloc_id();
         let level_param = self.alloc_id();
         let filter_id = self.alloc_id();
         let chain_id = self.alloc_id();
 
         let premiere_gain = (linear_level.max(0.0) * PREMIERE_UNITY_AUDIO_GAIN).min(1.0);
+        let kf_tag = if level_keyframes.is_empty() {
+            String::new()
+        } else {
+            let mut kfs = String::new();
+            for kf in level_keyframes {
+                let ticks = clip_fps.frames_to_ticks(kf.frame);
+                let g = (kf.value.max(0.0) * PREMIERE_UNITY_AUDIO_GAIN).min(1.0);
+                let _ = write!(
+                    kfs,
+                    "{ticks},{g:.12},0,0,0,0.16666666666666666,0,0.16666666666666666;"
+                );
+            }
+            format!("\t\t<Keyframes>{kfs}</Keyframes>\n")
+        };
         let (layout, ch_type, ch_cfg, match_name) = if stereo {
             (
                 r#"[{"channellabel":100},{"channellabel":101}]"#,
@@ -299,6 +332,7 @@ impl Builder {
              \t<AudioComponentParam ObjectID=\"{level_param}\" ClassID=\"a714635e-a628-4b27-9d59-77eba47dbc1a\" Version=\"10\">\n\
              \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{premiere_gain:.12},0,0,0,0,0,0</StartKeyframe>\n\
              \t\t<CurrentValue>{premiere_gain:.16}</CurrentValue>\n\
+             {kf_tag}\
              \t\t<Timestamp>0</Timestamp>\n\
              \t\t<RangeLocked>false</RangeLocked>\n\
              \t\t<UnitsString>dB</UnitsString>\n\
@@ -339,21 +373,28 @@ impl Builder {
         &mut self,
         motion: &VideoMotionIr,
         opacity: f64,
+        opacity_keyframes: &[ScalarKeyframe],
+        clip_fps: FrameRate,
         seq_id: u32,
     ) -> u32 {
         let mut comp_refs: Vec<u32> = Vec::new();
         let default_motion = motion.is_default();
 
-        // Intrinsic Opacity filter
+        // Intrinsic Opacity filter (static or keyframed)
         let op_p0 = self.alloc_id();
         let op_p1 = self.alloc_id();
         let op_p2 = self.alloc_id();
         let op_filter = self.alloc_id();
+        let op_kf_xml = format_scalar_keyframes_tags(opacity_keyframes, clip_fps);
         let _ = write!(
             self.nodes,
             "\t<VideoComponentParam ObjectID=\"{op_p0}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+             \t\t<RangeLocked>false</RangeLocked>\n\
+             {op_kf_xml}\
              \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{opacity:.6},0,0,0,0,0,0</StartKeyframe>\n\
              \t\t<CurrentValue>{opacity:.6}</CurrentValue>\n\
+             \t\t<LowerBound>0</LowerBound>\n\
+             \t\t<UpperBound>100</UpperBound>\n\
              \t\t<ParameterID>1</ParameterID>\n\
              \t\t<Name>Opacity</Name>\n\
              \t</VideoComponentParam>\n\
@@ -385,12 +426,17 @@ impl Builder {
         );
         comp_refs.push(op_filter);
 
-        // Emit explicit AE.ADBE Motion component only when Motion differs from default
+        // Emit explicit AE.ADBE Motion component when Motion values or keyframes are present
         if !default_motion {
             let pos_x = 0.5 + motion.center_x;
             let pos_y = 0.5 + motion.center_y;
             let anc_x = 0.5 + motion.anchor_x;
             let anc_y = 0.5 + motion.anchor_y;
+
+            let pos_kf_xml = format_point_keyframes_tags(&motion.center_keyframes, clip_fps);
+            let scale_kf_xml = format_scalar_keyframes_tags(&motion.scale_keyframes, clip_fps);
+            let rot_kf_xml = format_scalar_keyframes_tags(&motion.rotation_keyframes, clip_fps);
+            let anc_kf_xml = format_point_keyframes_tags(&motion.anchor_keyframes, clip_fps);
 
             let p_pos = self.alloc_id();
             let p_scale = self.alloc_id();
@@ -408,11 +454,16 @@ impl Builder {
             let _ = write!(
                 self.nodes,
                 "\t<PointComponentParam ObjectID=\"{p_pos}\" ClassID=\"ca81d347-309b-44d2-acc7-1c572efb973c\" Version=\"4\">\n\
+                 \t\t<DiscontinuousInterpolate>false</DiscontinuousInterpolate>\n\
+                 \t\t<IsLocked>false</IsLocked>\n\
+                 {pos_kf_xml}\
                  \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{pos_x:.10}:{pos_y:.10},0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>\n\
                  \t\t<ParameterID>1</ParameterID>\n\
                  \t\t<Name>Position</Name>\n\
                  \t</PointComponentParam>\n\
                  \t<VideoComponentParam ObjectID=\"{p_scale}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 {scale_kf_xml}\
                  \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{scale:.6},0,0,0,0,0,0</StartKeyframe>\n\
                  \t\t<ParameterID>2</ParameterID>\n\
                  \t\t<Name>Scale</Name>\n\
@@ -428,11 +479,16 @@ impl Builder {
                  \t\t<Name> </Name>\n\
                  \t</VideoComponentParam>\n\
                  \t<VideoComponentParam ObjectID=\"{p_rot}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 {rot_kf_xml}\
                  \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{rot:.6},0,0,0,0,0,0</StartKeyframe>\n\
                  \t\t<ParameterID>5</ParameterID>\n\
                  \t\t<Name>Rotation</Name>\n\
                  \t</VideoComponentParam>\n\
                  \t<PointComponentParam ObjectID=\"{p_anc}\" ClassID=\"ca81d347-309b-44d2-acc7-1c572efb973c\" Version=\"4\">\n\
+                 \t\t<DiscontinuousInterpolate>false</DiscontinuousInterpolate>\n\
+                 \t\t<IsLocked>false</IsLocked>\n\
+                 {anc_kf_xml}\
                  \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{anc_x:.10}:{anc_y:.10},0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>\n\
                  \t\t<ParameterID>6</ParameterID>\n\
                  \t\t<Name>Anchor Point</Name>\n\
@@ -830,8 +886,9 @@ impl Builder {
         &mut self,
         seq: &SequenceIr,
         media_handles: &HashMap<String, MediaHandles>,
+        seq_handles: &HashMap<String, SequenceHandles>,
         grid_order: usize,
-    ) -> String {
+    ) -> SequenceHandles {
         let seq_uid = self.alloc_uid();
         let seq_num_id = self.alloc_seq_id();
         let seq_fps = seq.frame_rate;
@@ -923,18 +980,42 @@ impl Builder {
 
                 // Emit VideoClipTrackItems
                 for clip in &track.clips {
-                    let Some(mh) = media_handles.get(&clip.media_id) else {
-                        continue;
-                    };
-                    let Some(vs_id) = mh.video_source_id else {
-                        continue;
-                    };
+                    let (vs_id, master_clip_uid, base_markers_id, src_fps, src_w, src_h) =
+                        if let Some(ns_id) = clip.nested_sequence_id.as_deref() {
+                            let Some(sh) = seq_handles.get(ns_id) else {
+                                continue;
+                            };
+                            (
+                                sh.video_source_id,
+                                sh.master_clip_uid.as_str(),
+                                sh.markers_id,
+                                sh.frame_rate,
+                                sh.width,
+                                sh.height,
+                            )
+                        } else {
+                            let Some(mh) = media_handles.get(&clip.media_id) else {
+                                continue;
+                            };
+                            let Some(vs_id) = mh.video_source_id else {
+                                continue;
+                            };
+                            (
+                                vs_id,
+                                mh.master_clip_uid.as_str(),
+                                mh.markers_id,
+                                mh.frame_rate,
+                                mh.width,
+                                mh.height,
+                            )
+                        };
 
                     let start_t = seq_fps.frames_to_ticks(clip.start_frame);
                     let end_t = seq_fps.frames_to_ticks(clip.end_frame);
 
+                    let has_time_remap = clip.time_remap_keyframes.len() >= 2;
                     // Compute source InPoint/OutPoint in ticks using clip's frame rate
-                    let (in_t, out_t) = if (clip.speed - 1.0).abs() > 1e-4 {
+                    let (in_t, out_t) = if !has_time_remap && (clip.speed - 1.0).abs() > 1e-4 {
                         let in_adj = ((clip.in_frame as f64) * clip.speed).round() as i64;
                         let out_adj = ((clip.out_frame as f64) * clip.speed).round() as i64;
                         (
@@ -948,15 +1029,22 @@ impl Builder {
                         )
                     };
 
+                    let time_remap_tag = if has_time_remap {
+                        let tr_id = self.emit_time_remapping(&clip.time_remap_keyframes);
+                        format!("\t\t\t<TimeRemapping ObjectRef=\"{tr_id}\" />\n")
+                    } else {
+                        String::new()
+                    };
+
                     let clip_markers_id = if clip.markers.is_empty() {
-                        mh.markers_id
+                        base_markers_id
                     } else {
                         self.emit_markers(&clip.markers, clip.frame_rate)
                     };
 
                     let vc_id = self.alloc_id();
                     let vc_guid = self.alloc_uid();
-                    let speed_tag = if (clip.speed - 1.0).abs() > 1e-4 {
+                    let speed_tag = if !has_time_remap && (clip.speed - 1.0).abs() > 1e-4 {
                         format!("\t\t\t<PlaybackSpeed>{:.6}</PlaybackSpeed>\n", clip.speed)
                     } else {
                         String::new()
@@ -974,6 +1062,7 @@ impl Builder {
                          \t\t\t\t<Markers ObjectRef=\"{clip_markers_id}\" />\n\
                          \t\t\t</MarkerOwner>\n\
                          \t\t\t<Source ObjectRef=\"{vs_id}\" />\n\
+                         {time_remap_tag}\
                          \t\t\t<ClipID>{vc_guid}</ClipID>\n\
                          \t\t\t<FrameRate>{}</FrameRate>\n\
                          \t\t\t<InPoint>{in_t}</InPoint>\n\
@@ -982,7 +1071,11 @@ impl Builder {
                          \t\t</Clip>\n\
                          \t\t<PosterFrame>0</PosterFrame>\n\
                          \t</VideoClip>\n",
-                        mh.frame_rate.ticks_per_frame()
+                        if has_time_remap {
+                            clip.frame_rate.ticks_per_frame()
+                        } else {
+                            src_fps.ticks_per_frame()
+                        }
                     );
 
                     let subclip_id = self.alloc_id();
@@ -991,15 +1084,19 @@ impl Builder {
                         self.nodes,
                         "\t<SubClip ObjectID=\"{subclip_id}\" ClassID=\"e0c58dc9-dbdd-4166-aef7-5db7e3f22e84\" Version=\"6\">\n\
                          \t\t<Clip ObjectRef=\"{vc_id}\" />\n\
-                         \t\t<MasterClip ObjectURef=\"{}\" />\n\
+                         \t\t<MasterClip ObjectURef=\"{master_clip_uid}\" />\n\
                          \t\t<OrigChGrp>0</OrigChGrp>\n\
                          \t\t<Name>{clip_name}</Name>\n\
-                         \t</SubClip>\n",
-                        mh.master_clip_uid
+                         \t</SubClip>\n"
                     );
 
-                    let comp_chain_id =
-                        self.emit_clip_video_component_chain(&clip.motion, clip.opacity, seq_num_id);
+                    let comp_chain_id = self.emit_clip_video_component_chain(
+                        &clip.motion,
+                        clip.opacity,
+                        &clip.opacity_keyframes,
+                        clip.frame_rate,
+                        seq_num_id,
+                    );
 
                     let vti_id = self.alloc_id();
                     let start_tag = if start_t > 0 {
@@ -1049,10 +1146,9 @@ impl Builder {
                          \t\t\t<GroupRefCount>0</GroupRefCount>\n\
                          \t\t</ClipTrackItem>\n\
                          \t\t<ToneMapSettings>{{\"peak\":-1,\"version\":2}}</ToneMapSettings>\n\
-                         \t\t<FrameRect>0,0,{},{}</FrameRect>\n\
+                         \t\t<FrameRect>0,0,{src_w},{src_h}</FrameRect>\n\
                          \t\t<PixelAspectRatio>1,1</PixelAspectRatio>\n\
-                         \t</VideoClipTrackItem>\n",
-                        mh.width, mh.height
+                         \t</VideoClipTrackItem>\n"
                     );
 
                     xml_id_to_track_item_id.insert(clip.xml_id.clone(), vti_id);
@@ -1164,23 +1260,85 @@ impl Builder {
             let track_uid = self.alloc_uid();
             audio_track_uids.push(track_uid.clone());
             let mut clip_item_ids: Vec<u32> = Vec::new();
+            let mut trans_item_ids: Vec<u32> = Vec::new();
 
             if let Some(track) = a_tracks.get(t_idx) {
+                for _ in &track.transitions {
+                    trans_item_ids.push(self.alloc_id());
+                }
+
+                for (tr_i, tr) in track.transitions.iter().enumerate() {
+                    let tr_id = trans_item_ids[tr_i];
+                    let start_t = seq_fps.frames_to_ticks(tr.start_frame);
+                    let end_t = seq_fps.frames_to_ticks(tr.end_frame);
+                    let align_t = seq_fps.frames_to_ticks((tr.cut_frame - tr.start_frame).max(0));
+                    let tr_name = escape_xml(&tr.name);
+                    let start_tag = if start_t > 0 {
+                        format!("\t\t\t\t<Start>{start_t}</Start>\n")
+                    } else {
+                        String::new()
+                    };
+
+                    let _ = write!(
+                        self.nodes,
+                        "\t<AudioTransitionTrackItem ObjectID=\"{tr_id}\" ClassID=\"23f687b6-9c5a-42f4-bea1-e7b3e28e7082\" Version=\"4\">\n\
+                         \t\t<TransitionTrackItem Version=\"3\">\n\
+                         \t\t\t<TrackItem Version=\"4\">\n\
+                         \t\t\t\t<MediaType>{MEDIA_TYPE_AUDIO}</MediaType>\n\
+                         \t\t\t\t<Type>2</Type>\n\
+                         {start_tag}\
+                         \t\t\t\t<End>{end_t}</End>\n\
+                         \t\t\t\t<TrackIndex>{t_idx}</TrackIndex>\n\
+                         \t\t\t\t<TrackRefCount>1</TrackRefCount>\n\
+                         \t\t\t</TrackItem>\n\
+                         \t\t\t<DisplayName>{tr_name}</DisplayName>\n\
+                         \t\t\t<Alignment>{align_t}</Alignment>\n\
+                         \t\t\t<HasIncomingClip>{}</HasIncomingClip>\n\
+                         \t\t\t<MatchName>{tr_name}</MatchName>\n\
+                         \t\t\t<HasOutgoingClip>{}</HasOutgoingClip>\n\
+                         \t\t</TransitionTrackItem>\n\
+                         \t\t<AudioChannelLayout>[{{\"channellabel\":100}},{{\"channellabel\":101}}]</AudioChannelLayout>\n\
+                         \t</AudioTransitionTrackItem>\n",
+                        tr.has_incoming_clip, tr.has_outgoing_clip
+                    );
+                }
+
                 for clip in &track.clips {
-                    let Some(mh) = media_handles.get(&clip.media_id) else {
-                        continue;
-                    };
-                    let Some(as_id) = mh.audio_source_id else {
-                        continue;
-                    };
+                    let (as_id, master_clip_uid, base_markers_id, src_channels, src_sample_rate) =
+                        if let Some(ns_id) = clip.nested_sequence_id.as_deref() {
+                            let Some(sh) = seq_handles.get(ns_id) else {
+                                continue;
+                            };
+                            (
+                                sh.audio_source_id,
+                                sh.master_clip_uid.as_str(),
+                                sh.markers_id,
+                                2u32,
+                                sh.audio_sample_rate,
+                            )
+                        } else {
+                            let Some(mh) = media_handles.get(&clip.media_id) else {
+                                continue;
+                            };
+                            let Some(as_id) = mh.audio_source_id else {
+                                continue;
+                            };
+                            (
+                                as_id,
+                                mh.master_clip_uid.as_str(),
+                                mh.markers_id,
+                                mh.audio_channels,
+                                mh.audio_sample_rate,
+                            )
+                        };
 
                     let start_t = seq_fps.frames_to_ticks(clip.start_frame);
                     let end_t = seq_fps.frames_to_ticks(clip.end_frame);
                     let in_t = clip.frame_rate.frames_to_ticks(clip.in_frame);
                     let out_t = clip.frame_rate.frames_to_ticks(clip.out_frame);
-                    let clip_audio_rate = audio_sample_ticks(mh.audio_sample_rate);
+                    let clip_audio_rate = audio_sample_ticks(src_sample_rate);
 
-                    let stereo_clip = clip.channel_count >= 2 && mh.audio_channels >= 2;
+                    let stereo_clip = clip.channel_count >= 2 && src_channels >= 2;
                     let mut sec_refs = String::new();
                     if stereo_clip {
                         for ch in 0..2u32 {
@@ -1199,7 +1357,7 @@ impl Builder {
                         }
                     } else {
                         let ch_idx = (clip.source_channel_index.saturating_sub(1))
-                            .min(mh.audio_channels.saturating_sub(1));
+                            .min(src_channels.saturating_sub(1));
                         let sec_id = self.alloc_id();
                         let _ = write!(
                             self.nodes,
@@ -1232,7 +1390,7 @@ impl Builder {
                         "\t<AudioClip ObjectID=\"{ac_id}\" ClassID=\"b8830d03-de02-41ee-84ec-fe566dc70cd9\" Version=\"8\">\n\
                          \t\t<Clip Version=\"19\">\n\
                          \t\t\t<MarkerOwner Version=\"1\">\n\
-                         \t\t\t\t<Markers ObjectRef=\"{}\" />\n\
+                         \t\t\t\t<Markers ObjectRef=\"{base_markers_id}\" />\n\
                          \t\t\t</MarkerOwner>\n\
                          \t\t\t<Source ObjectRef=\"{as_id}\" />\n\
                          \t\t\t<ClipID>{ac_guid}</ClipID>\n\
@@ -1245,8 +1403,7 @@ impl Builder {
                          {sec_refs}\
                          \t\t</SecondaryContents>\n\
                          \t\t<AudioChannelLayout>{clip_layout}</AudioChannelLayout>\n\
-                         \t</AudioClip>\n",
-                        mh.markers_id
+                         \t</AudioClip>\n"
                     );
 
                     let subclip_id = self.alloc_id();
@@ -1255,15 +1412,16 @@ impl Builder {
                         self.nodes,
                         "\t<SubClip ObjectID=\"{subclip_id}\" ClassID=\"e0c58dc9-dbdd-4166-aef7-5db7e3f22e84\" Version=\"6\">\n\
                          \t\t<Clip ObjectRef=\"{ac_id}\" />\n\
-                         \t\t<MasterClip ObjectURef=\"{}\" />\n\
+                         \t\t<MasterClip ObjectURef=\"{master_clip_uid}\" />\n\
                          \t\t<OrigChGrp>0</OrigChGrp>\n\
                          \t\t<Name>{clip_name}</Name>\n\
-                         \t</SubClip>\n",
-                        mh.master_clip_uid
+                         \t</SubClip>\n"
                     );
 
                     let comp_chain_id = self.emit_clip_audio_volume_chain(
                         clip.level,
+                        &clip.level_keyframes,
+                        clip.frame_rate,
                         stereo_clip,
                         audio_rate_ticks,
                     );
@@ -1275,6 +1433,16 @@ impl Builder {
                     } else {
                         String::new()
                     };
+                    let head_tag = clip
+                        .head_transition_idx
+                        .and_then(|i| trans_item_ids.get(i))
+                        .map(|tid| format!("\t\t\t<HeadTransition ObjectRef=\"{tid}\" />\n"))
+                        .unwrap_or_default();
+                    let tail_tag = clip
+                        .tail_transition_idx
+                        .and_then(|i| trans_item_ids.get(i))
+                        .map(|tid| format!("\t\t\t<TailTransition ObjectRef=\"{tid}\" />\n"))
+                        .unwrap_or_default();
                     let disabled_tag = if !clip.enabled {
                         "\t\t\t<Disabled>true</Disabled>\n"
                     } else {
@@ -1302,7 +1470,7 @@ impl Builder {
                          \t\t\t\t<TrackIndex>{t_idx}</TrackIndex>\n\
                          \t\t\t</TrackItem>\n\
                          \t\t\t<SubClip ObjectRef=\"{subclip_id}\" />\n\
-                         {disabled_tag}\
+                         {head_tag}{tail_tag}{disabled_tag}\
                          \t\t\t<LinkRefCount>{link_ref_count}</LinkRefCount>\n\
                          \t\t\t<GroupRefCount>0</GroupRefCount>\n\
                          \t\t</ClipTrackItem>\n\
@@ -1325,6 +1493,18 @@ impl Builder {
                     );
                 }
                 clip_items_xml.push_str("\t\t\t\t</TrackItems>\n");
+            }
+
+            let mut trans_items_xml = String::new();
+            if !trans_item_ids.is_empty() {
+                trans_items_xml.push_str("\t\t\t\t<TrackItems Version=\"1\">\n");
+                for (i, tid) in trans_item_ids.iter().enumerate() {
+                    let _ = writeln!(
+                        trans_items_xml,
+                        "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{tid}\" />"
+                    );
+                }
+                trans_items_xml.push_str("\t\t\t\t</TrackItems>\n");
             }
 
             let track_chain = self.emit_track_audio_chain(audio_rate_ticks);
@@ -1363,6 +1543,7 @@ impl Builder {
                  \t\t\t\t<Index>{t_idx}</Index>\n\
                  \t\t\t</ClipItems>\n\
                  \t\t\t<TransitionItems Version=\"3\">\n\
+                 {trans_items_xml}\
                  \t\t\t\t<MediaType>{MEDIA_TYPE_AUDIO}</MediaType>\n\
                  \t\t\t\t<Index>{t_idx}</Index>\n\
                  \t\t\t</TransitionItems>\n\
@@ -1693,7 +1874,51 @@ impl Builder {
              \t</ClipProjectItem>\n"
         );
 
-        seq_cpi_uid
+        SequenceHandles {
+            master_clip_uid: seq_mc_uid,
+            clip_project_item_uid: seq_cpi_uid,
+            video_source_id: vss_id,
+            audio_source_id: ass_id,
+            markers_id: seq_markers_id,
+            frame_rate: seq_fps,
+            audio_sample_rate: seq.audio_sample_rate,
+            width: seq.width,
+            height: seq.height,
+        }
+    }
+
+    fn emit_time_remapping(&mut self, keyframes: &[TimeRemapKeyframe]) -> u32 {
+        let tcp_id = self.alloc_id();
+        let tr_id = self.alloc_id();
+
+        let mut max_src = 0.0f64;
+        let mut kf_str = String::new();
+        for kf in keyframes {
+            let s = kf.source_secs.max(0.0);
+            if s > max_src {
+                max_src = s;
+            }
+            let _ = write!(kf_str, "{},{s:.16},6,0,0,0,0,0;", kf.clip_ticks);
+        }
+        let upper_bound = (max_src * 2.0).ceil().max(20.0) as i64;
+        let cur_val = keyframes.first().map(|k| k.source_secs.max(0.0)).unwrap_or(0.0);
+
+        let _ = write!(
+            self.nodes,
+            "\t<TimeComponentParam ObjectID=\"{tcp_id}\" ClassID=\"278ae1f9-ab7b-4dff-a53c-21029a399a9d\" Version=\"9\">\n\
+             \t\t<Name>Speed</Name>\n\
+             \t\t<LowerBound>0</LowerBound>\n\
+             \t\t<UpperBound>{upper_bound}</UpperBound>\n\
+             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},0.000000000000000000000000,0,0,0,0,0,0</StartKeyframe>\n\
+             \t\t<Keyframes>{kf_str}</Keyframes>\n\
+             \t\t<CurrentValue>{cur_val:.16}</CurrentValue>\n\
+             \t\t<ParameterID>-1</ParameterID>\n\
+             \t</TimeComponentParam>\n\
+             \t<TimeRemapping ObjectID=\"{tr_id}\" ClassID=\"ace5148e-9c9b-40ed-9f82-64cb67308464\" Version=\"2\">\n\
+             \t\t<Keyframes ObjectRef=\"{tcp_id}\" />\n\
+             \t</TimeRemapping>\n"
+        );
+        tr_id
     }
 
     fn emit_bin(
@@ -1765,14 +1990,22 @@ pub fn emit_prproj(project: &ProjectIr, opts: &EmitOptions<'_>) -> Result<Emitte
         media_handles.insert(asset.id.clone(), mh);
     }
 
-    // 2. Emit all Sequences + their ClipProjectItems
+    // 2. Emit all Sequences in dependency order (nested sequences before parent sequences)
+    let ordered_seq_indices = topo_sort_sequences(&project.sequences);
+    let mut seq_handles: HashMap<String, SequenceHandles> = HashMap::new();
     let mut seq_cpi_uids: HashMap<String, String> = HashMap::new();
-    let mut seq_cpi_order: Vec<String> = Vec::new();
-    for (idx, seq) in project.sequences.iter().enumerate() {
-        let cpi_uid = b.emit_sequence(seq, &media_handles, idx);
-        seq_cpi_uids.insert(seq.id.clone(), cpi_uid.clone());
-        seq_cpi_order.push(cpi_uid);
+    for (grid_idx, seq_idx) in ordered_seq_indices.into_iter().enumerate() {
+        let seq = &project.sequences[seq_idx];
+        let sh = b.emit_sequence(seq, &media_handles, &seq_handles, grid_idx);
+        seq_cpi_uids.insert(seq.id.clone(), sh.clip_project_item_uid.clone());
+        seq_handles.insert(seq.id.clone(), sh);
     }
+    // Preserve original project sequence order for Root Bin listing (main timeline first)
+    let seq_cpi_order: Vec<String> = project
+        .sequences
+        .iter()
+        .filter_map(|s| seq_cpi_uids.get(&s.id).cloned())
+        .collect();
 
     // 3. Emit Bins & build Root Bin items list
     let mut placed_items: HashSet<String> = HashSet::new();
@@ -1829,6 +2062,88 @@ pub fn emit_prproj(project: &ProjectIr, opts: &EmitOptions<'_>) -> Result<Emitte
         gzipped,
         validation,
     })
+}
+
+fn topo_sort_sequences(sequences: &[SequenceIr]) -> Vec<usize> {
+    let id_to_idx: HashMap<&str, usize> = sequences
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.id.as_str(), i))
+        .collect();
+    let mut visited = vec![false; sequences.len()];
+    let mut visiting = vec![false; sequences.len()];
+    let mut order = Vec::with_capacity(sequences.len());
+
+    fn dfs(
+        idx: usize,
+        sequences: &[SequenceIr],
+        id_to_idx: &HashMap<&str, usize>,
+        visited: &mut [bool],
+        visiting: &mut [bool],
+        order: &mut Vec<usize>,
+    ) {
+        if visited[idx] || visiting[idx] {
+            return;
+        }
+        visiting[idx] = true;
+        let seq = &sequences[idx];
+        for vt in &seq.video_tracks {
+            for clip in &vt.clips {
+                if let Some(ref ns_id) = clip.nested_sequence_id
+                    && let Some(&dep_idx) = id_to_idx.get(ns_id.as_str())
+                {
+                    dfs(dep_idx, sequences, id_to_idx, visited, visiting, order);
+                }
+            }
+        }
+        for at in &seq.audio_tracks {
+            for clip in &at.clips {
+                if let Some(ref ns_id) = clip.nested_sequence_id
+                    && let Some(&dep_idx) = id_to_idx.get(ns_id.as_str())
+                {
+                    dfs(dep_idx, sequences, id_to_idx, visited, visiting, order);
+                }
+            }
+        }
+        visiting[idx] = false;
+        visited[idx] = true;
+        order.push(idx);
+    }
+
+    for i in 0..sequences.len() {
+        dfs(i, sequences, &id_to_idx, &mut visited, &mut visiting, &mut order);
+    }
+    order
+}
+
+fn format_scalar_keyframes_tags(keyframes: &[ScalarKeyframe], clip_fps: FrameRate) -> String {
+    if keyframes.is_empty() {
+        return String::new();
+    }
+    let mut kfs = String::new();
+    for kf in keyframes {
+        let ticks = clip_fps.frames_to_ticks(kf.frame);
+        let _ = write!(
+            kfs,
+            "{ticks},{:.6},0,0,0,0.16666700000000001,0,0.16666700000000001;",
+            kf.value
+        );
+    }
+    format!("\t\t<IsTimeVarying>true</IsTimeVarying>\n\t\t<Keyframes>{kfs}</Keyframes>\n")
+}
+
+fn format_point_keyframes_tags(keyframes: &[PointKeyframe], clip_fps: FrameRate) -> String {
+    if keyframes.is_empty() {
+        return String::new();
+    }
+    let mut kfs = String::new();
+    for kf in keyframes {
+        let ticks = clip_fps.frames_to_ticks(kf.frame);
+        let x = 0.5 + kf.x;
+        let y = 0.5 + kf.y;
+        let _ = write!(kfs, "{ticks},{x:.10}:{y:.10},0,0,0,0,0,0,5,4,0,0,0,0;");
+    }
+    format!("\t\t<IsTimeVarying>true</IsTimeVarying>\n\t\t<Keyframes>{kfs}</Keyframes>\n")
 }
 
 fn audio_channel_layout_json(channels: u32) -> String {

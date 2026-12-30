@@ -67,6 +67,32 @@ pub struct AudioTrackIr {
     pub enabled: bool,
     pub locked: bool,
     pub clips: Vec<AudioClipItemIr>,
+    #[serde(default)]
+    pub transitions: Vec<TransitionIr>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScalarKeyframe {
+    /// Keyframe time in source clip frames (`<when>` from FCP 7 XML).
+    pub frame: i64,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PointKeyframe {
+    /// Keyframe time in source clip frames (`<when>` from FCP 7 XML).
+    pub frame: i64,
+    /// Normalized offset from frame center (0.0 = center -> Premiere 0.5).
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimeRemapKeyframe {
+    /// Retimed clip time in Premiere ticks (same timeline coordinate space as InPoint/OutPoint).
+    pub clip_ticks: i64,
+    /// Corresponding source media time in seconds.
+    pub source_secs: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,6 +100,9 @@ pub struct VideoClipItemIr {
     pub xml_id: String,
     pub name: String,
     pub media_id: String,
+    /// If `Some`, this clip references a nested `SequenceIr` by `SequenceIr::id` instead of a media file.
+    #[serde(default)]
+    pub nested_sequence_id: Option<String>,
     pub frame_rate: FrameRate,
     /// Timeline start frame (in sequence frame rate).
     pub start_frame: i64,
@@ -86,9 +115,14 @@ pub struct VideoClipItemIr {
     pub enabled: bool,
     pub motion: VideoMotionIr,
     pub opacity: f64,
+    #[serde(default)]
+    pub opacity_keyframes: Vec<ScalarKeyframe>,
     /// Playback speed ratio (1.0 = 100%, 0.5 = 50%, 2.0 = 200%).
     pub speed: f64,
     pub reverse: bool,
+    /// Variable speed ramp keyframes (Premiere Time Remapping).
+    #[serde(default)]
+    pub time_remap_keyframes: Vec<TimeRemapKeyframe>,
     pub markers: Vec<MarkerIr>,
     /// Indices into parent track's `transitions` vector if attached.
     pub head_transition_idx: Option<usize>,
@@ -104,6 +138,14 @@ pub struct VideoMotionIr {
     pub center_y: f64,
     pub anchor_x: f64,
     pub anchor_y: f64,
+    #[serde(default)]
+    pub scale_keyframes: Vec<ScalarKeyframe>,
+    #[serde(default)]
+    pub rotation_keyframes: Vec<ScalarKeyframe>,
+    #[serde(default)]
+    pub center_keyframes: Vec<PointKeyframe>,
+    #[serde(default)]
+    pub anchor_keyframes: Vec<PointKeyframe>,
 }
 
 impl Default for VideoMotionIr {
@@ -115,6 +157,10 @@ impl Default for VideoMotionIr {
             center_y: 0.0,
             anchor_x: 0.0,
             anchor_y: 0.0,
+            scale_keyframes: Vec::new(),
+            rotation_keyframes: Vec::new(),
+            center_keyframes: Vec::new(),
+            anchor_keyframes: Vec::new(),
         }
     }
 }
@@ -127,6 +173,10 @@ impl VideoMotionIr {
             && self.center_y.abs() < 1e-6
             && self.anchor_x.abs() < 1e-6
             && self.anchor_y.abs() < 1e-6
+            && self.scale_keyframes.is_empty()
+            && self.rotation_keyframes.is_empty()
+            && self.center_keyframes.is_empty()
+            && self.anchor_keyframes.is_empty()
     }
 }
 
@@ -135,6 +185,9 @@ pub struct AudioClipItemIr {
     pub xml_id: String,
     pub name: String,
     pub media_id: String,
+    /// If `Some`, this clip references a nested `SequenceIr` by `SequenceIr::id` instead of a media file.
+    #[serde(default)]
+    pub nested_sequence_id: Option<String>,
     pub frame_rate: FrameRate,
     pub start_frame: i64,
     pub end_frame: i64,
@@ -147,11 +200,17 @@ pub struct AudioClipItemIr {
     pub channel_count: u32,
     /// Linear FCP7 level (1.0 = 0 dB, 0.251 = -12 dB).
     pub level: f64,
+    #[serde(default)]
+    pub level_keyframes: Vec<ScalarKeyframe>,
     /// Pan (-1.0 left .. 0.0 center .. +1.0 right).
     pub pan: f64,
     pub speed: f64,
     pub reverse: bool,
     pub markers: Vec<MarkerIr>,
+    #[serde(default)]
+    pub head_transition_idx: Option<usize>,
+    #[serde(default)]
+    pub tail_transition_idx: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -61,6 +61,28 @@ interface ConvertResponse {
   elapsed_ms: number;
 }
 
+interface BatchItemResult {
+  input_path: string;
+  output_path: string | null;
+  ok: boolean;
+  output_bytes: number;
+  error: string | null;
+}
+
+interface BatchConvertResponse {
+  results: BatchItemResult[];
+  succeeded: number;
+  failed: number;
+  elapsed_ms: number;
+}
+
+interface BatchEntry {
+  path: string;
+  status: "ready" | "ok" | "err";
+  meta: string;
+  outputPath?: string;
+}
+
 const STORAGE_KEY = "xml2pr_path_mappings_v1";
 
 let lang: Lang = detectInitialLang();
@@ -70,6 +92,13 @@ let currentReport: ConversionReport | null = null;
 let selectedSeqIndex = 0;
 let lastWrittenPath: string | null = null;
 let lastConvertResult: ConvertResponse | null = null;
+
+// Batch state
+let batchEntries: BatchEntry[] = [];
+let batchOutputDir: string | null = null;
+let lastBatchRevealPath: string | null = null;
+let lastBatchResp: BatchConvertResponse | null = null;
+
 let pathMappings: PathMapping[] = loadMappings();
 
 // Elements
@@ -77,6 +106,7 @@ const emptyState = document.getElementById("empty-state")!;
 const dropHeadingEl = document.getElementById("drop-heading")!;
 const dropSubEl = document.getElementById("drop-sub")!;
 const loadedState = document.getElementById("loaded-state")!;
+const batchState = document.getElementById("batch-state")!;
 const errorBanner = document.getElementById("error-banner")!;
 const projNameEl = document.getElementById("proj-name")!;
 const projMetaEl = document.getElementById("proj-meta")!;
@@ -98,6 +128,22 @@ const btnConvert = document.getElementById("btn-convert") as HTMLButtonElement;
 const btnReveal = document.getElementById("btn-reveal")!;
 const btnNew = document.getElementById("btn-new")!;
 
+// Batch elements
+const batchTitleEl = document.getElementById("batch-title")!;
+const batchListEl = document.getElementById("batch-list")!;
+const batchDestLabelEl = document.getElementById("batch-dest-label")!;
+const batchOutNameEl = document.getElementById("batch-out-name")!;
+const btnBatchAdd = document.getElementById("btn-batch-add")!;
+const btnBatchClear = document.getElementById("btn-batch-clear")!;
+const btnBatchOut = document.getElementById("btn-batch-out")!;
+const batchConvertBar = document.getElementById("batch-convert-bar")!;
+const btnBatchConvert = document.getElementById("btn-batch-convert") as HTMLButtonElement;
+const batchDoneBar = document.getElementById("batch-done-bar")!;
+const batchDoneMetaEl = document.getElementById("batch-done-meta")!;
+const btnBatchNew = document.getElementById("btn-batch-new")!;
+const btnBatchReveal = document.getElementById("btn-batch-reveal")!;
+
+// Settings elements
 const btnSettings = document.getElementById("btn-settings")!;
 const settingsDot = document.getElementById("settings-dot")!;
 const settingsSheet = document.getElementById("settings-sheet")!;
@@ -115,6 +161,11 @@ const mappingRowsEl = document.getElementById("mapping-rows")!;
 
 function t() {
   return COPY[lang];
+}
+
+function isSupportedTimelinePath(p: string): boolean {
+  const low = p.toLowerCase();
+  return low.endsWith(".xml") || low.endsWith(".otio");
 }
 
 function applyLanguage() {
@@ -139,10 +190,15 @@ function applyLanguage() {
 
   btnReplace.textContent = c.replace;
   destLabelEl.textContent = c.outputLabel;
+  batchDestLabelEl.textContent = c.outputLabel;
   btnChangeOut.title = c.changeOutputTitle;
   btnConvert.textContent = btnConvert.disabled ? c.convertingBtn : c.convertBtn;
   btnNew.textContent = c.newFileBtn;
   btnReveal.textContent = c.revealBtn;
+  btnBatchAdd.textContent = c.batchAddMore;
+  btnBatchClear.textContent = c.batchClear;
+  btnBatchNew.textContent = c.newFileBtn;
+  btnBatchReveal.textContent = c.revealBtn;
   timelineCardEl.setAttribute("aria-label", c.timelineAria);
   seqSwitcherEl.setAttribute("aria-label", c.sequencesAria);
 
@@ -151,6 +207,9 @@ function applyLanguage() {
   }
   if (lastConvertResult) {
     renderDoneMeta(lastConvertResult);
+  }
+  if (batchEntries.length > 0) {
+    renderBatch();
   }
   if (!settingsSheet.classList.contains("hidden")) {
     renderMappings();
@@ -161,16 +220,7 @@ function setLanguage(next: Lang) {
   if (lang === next) return;
   lang = next;
   persistLang(lang);
-  // Reliable window dragging on macOS & Windows titlebar
-const titlebarEl = document.querySelector(".titlebar");
-titlebarEl?.addEventListener("mousedown", (e) => {
-  const evt = e as MouseEvent;
-  if (evt.button !== 0) return;
-  if ((evt.target as HTMLElement)?.closest("button")) return;
-  void getCurrentWindow().startDragging();
-});
-
-applyLanguage();
+  applyLanguage();
 }
 
 function loadMappings(): PathMapping[] {
@@ -291,8 +341,143 @@ function resetToEmpty() {
   currentReport = null;
   lastWrittenPath = null;
   lastConvertResult = null;
+  batchEntries = [];
+  batchOutputDir = null;
+  lastBatchRevealPath = null;
+  lastBatchResp = null;
   loadedState.classList.add("hidden");
+  batchState.classList.add("hidden");
   emptyState.classList.remove("hidden");
+}
+
+async function handleSelectedPaths(paths: string[], appendToBatch = false) {
+  const valid = paths.filter(isSupportedTimelinePath);
+  if (valid.length === 0) {
+    if (paths.length > 0) showError(t().invalidDropError);
+    return;
+  }
+
+  if (!appendToBatch && valid.length === 1 && batchEntries.length === 0) {
+    await loadXmlFile(valid[0]);
+    return;
+  }
+
+  clearError();
+  const existing = new Set(batchEntries.map((e) => e.path));
+  for (const p of valid) {
+    if (!existing.has(p)) {
+      batchEntries.push({ path: p, status: "ready", meta: "" });
+      existing.add(p);
+    }
+  }
+  currentInputPath = null;
+  currentReport = null;
+  lastBatchResp = null;
+  emptyState.classList.add("hidden");
+  loadedState.classList.add("hidden");
+  batchState.classList.remove("hidden");
+  batchDoneBar.classList.add("hidden");
+  batchConvertBar.classList.remove("hidden");
+  renderBatch();
+}
+
+function renderBatch() {
+  const c = t();
+  batchTitleEl.textContent = c.batchFilesCount(batchEntries.length);
+  batchOutNameEl.textContent = batchOutputDir ? basename(batchOutputDir) : c.batchSameFolder;
+  btnBatchConvert.textContent = c.batchCreateBtn(batchEntries.length);
+  btnBatchConvert.disabled = batchEntries.length === 0;
+
+  batchListEl.innerHTML = "";
+  batchEntries.forEach((entry, idx) => {
+    const row = document.createElement("div");
+    row.className = "batch-row";
+
+    const name = document.createElement("span");
+    name.className = "batch-file";
+    name.textContent = basename(entry.path);
+    name.title = entry.path;
+
+    const right = document.createElement("div");
+    right.className = "batch-row-right";
+
+    const status = document.createElement("span");
+    status.className =
+      entry.status === "ok"
+        ? "batch-status ok"
+        : entry.status === "err"
+          ? "batch-status err"
+          : "batch-status";
+    status.textContent = entry.meta || c.batchReady;
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "icon-btn";
+    removeBtn.style.width = "24px";
+    removeBtn.style.height = "24px";
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", () => {
+      batchEntries.splice(idx, 1);
+      if (batchEntries.length === 0) {
+        resetToEmpty();
+      } else {
+        batchDoneBar.classList.add("hidden");
+        batchConvertBar.classList.remove("hidden");
+        renderBatch();
+      }
+    });
+
+    right.append(status, removeBtn);
+    row.append(name, right);
+    batchListEl.appendChild(row);
+  });
+
+  if (lastBatchResp) {
+    batchDoneMetaEl.textContent = `${lastBatchResp.succeeded}/${lastBatchResp.results.length} · ${lastBatchResp.elapsed_ms} ms`;
+  }
+}
+
+async function runBatchConvert() {
+  if (batchEntries.length === 0) return;
+  clearError();
+  btnBatchConvert.disabled = true;
+  btnBatchConvert.textContent = t().convertingBtn;
+
+  try {
+    const resp = await invoke<BatchConvertResponse>("convert_batch", {
+      inputPaths: batchEntries.map((e) => e.path),
+      outputDir: batchOutputDir,
+      pathMappings: activeMappings(),
+      projectVersion: 46,
+    });
+
+    lastBatchResp = resp;
+    lastBatchRevealPath = null;
+    resp.results.forEach((res, idx) => {
+      const entry = batchEntries[idx];
+      if (!entry) return;
+      if (res.ok) {
+        entry.status = "ok";
+        entry.meta = formatBytes(res.output_bytes);
+        entry.outputPath = res.output_path ?? undefined;
+        if (!lastBatchRevealPath && res.output_path) {
+          lastBatchRevealPath = res.output_path;
+        }
+      } else {
+        entry.status = "err";
+        entry.meta = res.error ?? "Error";
+      }
+    });
+
+    renderBatch();
+    batchConvertBar.classList.add("hidden");
+    batchDoneBar.classList.remove("hidden");
+  } catch (err) {
+    showError(String(err));
+  } finally {
+    btnBatchConvert.disabled = false;
+    btnBatchConvert.textContent = t().batchCreateBtn(batchEntries.length);
+  }
 }
 
 async function loadXmlFile(path: string) {
@@ -309,9 +494,11 @@ async function loadXmlFile(path: string) {
     selectedSeqIndex = 0;
     lastWrittenPath = null;
     lastConvertResult = null;
+    batchEntries = [];
 
     renderLoaded();
     emptyState.classList.add("hidden");
+    batchState.classList.add("hidden");
     loadedState.classList.remove("hidden");
     doneBar.classList.add("hidden");
     convertBar.classList.remove("hidden");
@@ -431,14 +618,28 @@ function renderDoneMeta(res: ConvertResponse) {
   doneMetaEl.textContent = `${formatBytes(res.report.output_bytes)} · ${res.elapsed_ms} ms`;
 }
 
-async function pickInputFile() {
+async function pickInputFiles(appendToBatch = false) {
   const selected = await open({
-    multiple: false,
+    multiple: true,
     title: t().openDialogTitle,
-    filters: [{ name: "FCP 7 XML", extensions: ["xml"] }],
+    filters: [{ name: "Timeline (XML / OTIO)", extensions: ["xml", "otio"] }],
+  });
+  if (Array.isArray(selected) && selected.length > 0) {
+    await handleSelectedPaths(selected, appendToBatch);
+  }
+}
+
+async function pickBatchOutputDir() {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: t().openFolderTitle,
   });
   if (typeof selected === "string" && selected.length > 0) {
-    await loadXmlFile(selected);
+    batchOutputDir = selected;
+    batchDoneBar.classList.add("hidden");
+    batchConvertBar.classList.remove("hidden");
+    renderBatch();
   }
 }
 
@@ -494,21 +695,32 @@ function closeSettings() {
 }
 
 // Event listeners
-emptyState.addEventListener("click", () => void pickInputFile());
+emptyState.addEventListener("click", () => void pickInputFiles(false));
 emptyState.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
-    void pickInputFile();
+    void pickInputFiles(false);
   }
 });
 
-btnReplace.addEventListener("click", () => void pickInputFile());
+btnReplace.addEventListener("click", () => void pickInputFiles(false));
 btnChangeOut.addEventListener("click", () => void pickOutputFile());
 btnConvert.addEventListener("click", () => void runConvert());
 btnNew.addEventListener("click", resetToEmpty);
 btnReveal.addEventListener("click", () => {
   if (lastWrittenPath) {
     void invoke("reveal_in_folder", { path: lastWrittenPath });
+  }
+});
+
+btnBatchAdd.addEventListener("click", () => void pickInputFiles(true));
+btnBatchClear.addEventListener("click", resetToEmpty);
+btnBatchOut.addEventListener("click", () => void pickBatchOutputDir());
+btnBatchConvert.addEventListener("click", () => void runBatchConvert());
+btnBatchNew.addEventListener("click", resetToEmpty);
+btnBatchReveal.addEventListener("click", () => {
+  if (lastBatchRevealPath) {
+    void invoke("reveal_in_folder", { path: lastBatchRevealPath });
   }
 });
 
@@ -526,11 +738,18 @@ btnAddMapping.addEventListener("click", () => {
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
     e.preventDefault();
-    void pickInputFile();
+    void pickInputFiles(batchEntries.length > 0);
   } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
     if (currentInputPath && !convertBar.classList.contains("hidden") && !btnConvert.disabled) {
       e.preventDefault();
       void runConvert();
+    } else if (
+      batchEntries.length > 0 &&
+      !batchConvertBar.classList.contains("hidden") &&
+      !btnBatchConvert.disabled
+    ) {
+      e.preventDefault();
+      void runBatchConvert();
     }
   } else if (e.key === "Escape" && !settingsSheet.classList.contains("hidden")) {
     closeSettings();
@@ -544,14 +763,8 @@ async function initDragDrop() {
       emptyState.classList.add("drag-over");
     } else if (event.payload.type === "drop") {
       emptyState.classList.remove("drag-over");
-      const xmlPath = event.payload.paths.find((p) =>
-        p.toLowerCase().endsWith(".xml")
-      );
-      if (xmlPath) {
-        void loadXmlFile(xmlPath);
-      } else if (event.payload.paths.length > 0) {
-        showError(t().invalidDropError);
-      }
+      const inBatch = batchEntries.length > 0;
+      void handleSelectedPaths(event.payload.paths, inBatch);
     } else {
       emptyState.classList.remove("drag-over");
     }

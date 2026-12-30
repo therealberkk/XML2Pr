@@ -25,10 +25,17 @@ export interface Copy {
   newFileBtn: string;
   revealBtn: string;
   openDialogTitle: string;
+  openFolderTitle: string;
   saveDialogTitle: string;
   invalidDropError: string;
   timelineAria: string;
   sequencesAria: string;
+  batchAddMore: string;
+  batchClear: string;
+  batchSameFolder: string;
+  batchReady: string;
+  batchCreateBtn: (n: number) => string;
+  batchFilesCount: (n: number) => string;
   unitSequence: (n: number) => string;
   unitMedia: (n: number) => string;
   unitBin: (n: number) => string;
@@ -38,9 +45,9 @@ export interface Copy {
 
 export const COPY: Record<Lang, Copy> = {
   en: {
-    dropHeading: "Drop XML",
-    dropSub: "or click to choose",
-    dropAria: "Drop or choose a DaVinci Resolve XML file",
+    dropHeading: "Drop XML or OTIO",
+    dropSub: "single or multiple files · click to choose",
+    dropAria: "Drop or choose one or more XML or OTIO files",
     settingsAria: "Settings",
     settingsTitle: "Settings",
     languageLabel: "Language",
@@ -62,11 +69,18 @@ export const COPY: Record<Lang, Copy> = {
     convertingBtn: "Creating…",
     newFileBtn: "New file",
     revealBtn: "Show in Folder",
-    openDialogTitle: "Choose DaVinci Resolve XML",
+    openDialogTitle: "Choose XML or OTIO files",
+    openFolderTitle: "Choose output folder",
     saveDialogTitle: "Save .prproj",
-    invalidDropError: "Drop a DaVinci Resolve FCP 7 XML (.xml) file.",
+    invalidDropError: "Drop FCP 7 XML (.xml) or OpenTimelineIO (.otio) files.",
     timelineAria: "Timeline preview",
     sequencesAria: "Sequences",
+    batchAddMore: "Add",
+    batchClear: "Clear",
+    batchSameFolder: "Same folder as source",
+    batchReady: "Ready",
+    batchCreateBtn: (n) => `Create ${n} .prproj`,
+    batchFilesCount: (n) => `${n} files`,
     unitSequence: (n) => (n === 1 ? "1 sequence" : `${n} sequences`),
     unitMedia: (n) => `${n} media`,
     unitBin: (n) => (n === 1 ? "1 bin" : `${n} bins`),
@@ -74,9 +88,9 @@ export const COPY: Record<Lang, Copy> = {
     unitObject: (n) => `${n} objects`,
   },
   tr: {
-    dropHeading: "XML bırak",
-    dropSub: "veya seçmek için tıkla",
-    dropAria: "DaVinci Resolve XML dosyası seç veya sürükle",
+    dropHeading: "XML veya OTIO bırak",
+    dropSub: "tek veya çoklu dosya · seçmek için tıkla",
+    dropAria: "Bir veya birden fazla XML ya da OTIO dosyası seç veya sürükle",
     settingsAria: "Ayarlar",
     settingsTitle: "Ayarlar",
     languageLabel: "Dil",
@@ -98,11 +112,18 @@ export const COPY: Record<Lang, Copy> = {
     convertingBtn: "Oluşturuluyor…",
     newFileBtn: "Yeni dosya",
     revealBtn: "Klasörde Göster",
-    openDialogTitle: "DaVinci Resolve XML Seç",
+    openDialogTitle: "XML veya OTIO Dosyası Seç",
+    openFolderTitle: "Çıkış klasörü seç",
     saveDialogTitle: ".prproj Kaydet",
-    invalidDropError: "DaVinci Resolve FCP 7 XML (.xml) dosyası bırakın.",
+    invalidDropError: "FCP 7 XML (.xml) veya OpenTimelineIO (.otio) dosyası bırakın.",
     timelineAria: "Zaman çizelgesi önizlemesi",
     sequencesAria: "Sekanslar",
+    batchAddMore: "Ekle",
+    batchClear: "Temizle",
+    batchSameFolder: "Kaynakla aynı klasör",
+    batchReady: "Hazır",
+    batchCreateBtn: (n) => `${n} .prproj Oluştur`,
+    batchFilesCount: (n) => `${n} dosya`,
     unitSequence: (n) => `${n} sekans`,
     unitMedia: (n) => `${n} medya`,
     unitBin: (n) => `${n} bin`,

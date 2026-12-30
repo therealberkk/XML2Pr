@@ -134,6 +134,7 @@ struct ParserState<'a> {
     media_map: HashMap<String, MediaAsset>,
     media_order: Vec<String>,
     sequences: Vec<SequenceIr>,
+    nested_seq_ids: HashSet<String>,
     warnings: Vec<ConversionWarning>,
     warned_effects: HashSet<String>,
     seq_counter: usize,
@@ -147,6 +148,7 @@ impl<'a> ParserState<'a> {
             media_map: HashMap::new(),
             media_order: Vec::new(),
             sequences: Vec::new(),
+            nested_seq_ids: HashSet::new(),
             warnings: Vec::new(),
             warned_effects: HashSet::new(),
             seq_counter: 0,
@@ -180,6 +182,15 @@ impl<'a> ParserState<'a> {
             .text_of("name")
             .unwrap_or(xml_id)
             .to_string();
+        if node.child("pathurl").is_some() && node.text_of("pathurl").is_none() {
+            self.warn_once(
+                &format!("compound-empty-path:{name}"),
+                "RESOLVE_COMPOUND_CLIP_XML",
+                format!(
+                    "'{name}' has an empty media path in FCP 7 XML (DaVinci Resolve omits Compound Clip contents in FCP 7 XML). Export as OpenTimelineIO (.otio) to convert Compound Clips into Premiere Nested Sequences."
+                ),
+            );
+        }
         let raw_path = node
             .text_of("pathurl")
             .map(decode_pathurl)
@@ -439,7 +450,7 @@ impl<'a> ParserState<'a> {
         let locked = track_node.bool_of("locked").unwrap_or(false);
 
         enum TrackEntry {
-            Clip(VideoClipItemIr, bool, bool), // (clip, start_was_neg1, end_was_neg1)
+            Clip(Box<VideoClipItemIr>, bool, bool), // (clip, start_was_neg1, end_was_neg1)
             Transition(TransitionIr),
         }
 
@@ -451,7 +462,7 @@ impl<'a> ParserState<'a> {
                     if let Some((clip, start_neg, end_neg)) =
                         self.parse_video_clipitem(ch, seq_rate, raw_links)
                     {
-                        entries.push(TrackEntry::Clip(clip, start_neg, end_neg));
+                        entries.push(TrackEntry::Clip(Box::new(clip), start_neg, end_neg));
                     }
                 }
                 "transitionitem" => {
@@ -470,7 +481,7 @@ impl<'a> ParserState<'a> {
         for i in 0..entries.len() {
             match &entries[i] {
                 TrackEntry::Clip(c, start_neg, end_neg) => {
-                    let mut clip = c.clone();
+                    let mut clip = (**c).clone();
 
                     // Check preceding transition
                     if i > 0
@@ -531,21 +542,41 @@ impl<'a> ParserState<'a> {
         }
     }
 
+    fn resolve_nested_sequence(&mut self, seq_node: &XmlNode) -> String {
+        if let Some(existing_id) = seq_node.attr("id")
+            && self.nested_seq_ids.contains(existing_id)
+        {
+            return existing_id.to_string();
+        }
+        let seq = self.parse_sequence(seq_node);
+        let id = seq.id.clone();
+        self.nested_seq_ids.insert(id.clone());
+        self.sequences.push(seq);
+        id
+    }
+
     fn parse_video_clipitem(
         &mut self,
         node: &XmlNode,
         seq_rate: FrameRate,
         raw_links: &mut Vec<Vec<String>>,
     ) -> Option<(VideoClipItemIr, bool, bool)> {
-        let file_node = node.child("file")?;
-        let media_id = self.resolve_file_ref(file_node)?;
-        if let Some(asset) = self.media_map.get_mut(&media_id) {
-            asset.has_video = true;
-        }
+        let (media_id, nested_sequence_id) = if let Some(seq_node) = node.child("sequence") {
+            let sid = self.resolve_nested_sequence(seq_node);
+            (String::new(), Some(sid))
+        } else {
+            let file_node = node.child("file")?;
+            let mid = self.resolve_file_ref(file_node)?;
+            if let Some(asset) = self.media_map.get_mut(&mid) {
+                asset.has_video = true;
+            }
+            (mid, None)
+        };
 
+        let fallback_id = nested_sequence_id.as_deref().unwrap_or(&media_id);
         let xml_id = node
             .attr("id")
-            .unwrap_or(&media_id)
+            .unwrap_or(fallback_id)
             .to_string();
         let name = node.text_of("name").unwrap_or("Clip").to_string();
         let frame_rate = parse_rate(node.child("rate")).unwrap_or(seq_rate);
@@ -557,8 +588,10 @@ impl<'a> ParserState<'a> {
 
         let mut motion = VideoMotionIr::default();
         let mut opacity = 100.0;
+        let mut opacity_keyframes: Vec<ScalarKeyframe> = Vec::new();
         let mut speed = 1.0;
         let mut reverse = false;
+        let mut time_remap_keyframes: Vec<TimeRemapKeyframe> = Vec::new();
 
         for filter in node.children_named("filter") {
             if let Some(effect) = filter.child("effect") {
@@ -572,23 +605,27 @@ impl<'a> ParserState<'a> {
                                     if let Some(v) = p.f64_of("value") {
                                         motion.scale = v;
                                     }
+                                    motion.scale_keyframes = parse_scalar_keyframes(p, None);
                                 }
                                 "rotation" => {
                                     if let Some(v) = p.f64_of("value") {
                                         motion.rotation = v;
                                     }
+                                    motion.rotation_keyframes = parse_scalar_keyframes(p, None);
                                 }
                                 "center" => {
                                     if let Some(val) = p.child("value") {
                                         motion.center_x = val.f64_of("horiz").unwrap_or(0.0);
                                         motion.center_y = val.f64_of("vert").unwrap_or(0.0);
                                     }
+                                    motion.center_keyframes = parse_point_keyframes(p);
                                 }
                                 "anchorpoint" | "centerOffset" => {
                                     if let Some(val) = p.child("value") {
                                         motion.anchor_x = val.f64_of("horiz").unwrap_or(0.0);
                                         motion.anchor_y = val.f64_of("vert").unwrap_or(0.0);
                                     }
+                                    motion.anchor_keyframes = parse_point_keyframes(p);
                                 }
                                 _ => {}
                             }
@@ -596,31 +633,72 @@ impl<'a> ParserState<'a> {
                     }
                     "opacity" => {
                         for p in effect.children_named("parameter") {
-                            if p.text_of("parameterid") == Some("opacity")
-                                && let Some(v) = p.f64_of("value") {
+                            if p.text_of("parameterid") == Some("opacity") {
+                                if let Some(v) = p.f64_of("value") {
                                     opacity = v.clamp(0.0, 100.0);
                                 }
+                                opacity_keyframes =
+                                    parse_scalar_keyframes(p, Some((0.0, 100.0)));
+                            }
                         }
                     }
                     "timeremap" => {
+                        let mut variable_speed = false;
+                        let mut graph_kfs: Vec<TimeRemapKeyframe> = Vec::new();
+                        let mut const_speed = 1.0;
+                        let mut const_reverse = false;
+
                         for p in effect.children_named("parameter") {
                             match p.text_of("parameterid").unwrap_or("") {
                                 "speed" => {
                                     if let Some(v) = p.f64_of("value")
-                                        && v.abs() > 0.001 {
-                                            speed = (v.abs()) / 100.0;
-                                            if v < 0.0 {
-                                                reverse = true;
-                                            }
+                                        && v.abs() > 0.001
+                                    {
+                                        const_speed = v.abs() / 100.0;
+                                        if v < 0.0 {
+                                            const_reverse = true;
                                         }
+                                    }
                                 }
                                 "reverse" => {
                                     if let Some(r) = p.bool_of("value") {
-                                        reverse = r;
+                                        const_reverse = r;
+                                    }
+                                }
+                                "variablespeed" => {
+                                    if let Some(vs) = p.bool_of("value") {
+                                        variable_speed = vs;
+                                    }
+                                }
+                                "graphdict" => {
+                                    let tpf = frame_rate.ticks_per_frame() as f64;
+                                    let fps_f = frame_rate.fps_f64();
+                                    for kf in p.children_named("keyframe") {
+                                        if let (Some(when_f), Some(val_f)) =
+                                            (kf.f64_of("when"), kf.f64_of("value"))
+                                        {
+                                            let clip_ticks = (when_f * tpf).round() as i64;
+                                            let source_secs = (val_f / fps_f).max(0.0);
+                                            graph_kfs.push(TimeRemapKeyframe {
+                                                clip_ticks,
+                                                source_secs,
+                                            });
+                                        }
                                     }
                                 }
                                 _ => {}
                             }
+                        }
+
+                        if variable_speed && graph_kfs.len() >= 2 {
+                            graph_kfs.sort_by_key(|k| k.clip_ticks);
+                            graph_kfs.dedup_by_key(|k| k.clip_ticks);
+                            time_remap_keyframes = graph_kfs;
+                            speed = 1.0;
+                            reverse = const_reverse;
+                        } else {
+                            speed = const_speed;
+                            reverse = const_reverse;
                         }
                     }
                     "crop" => {
@@ -658,6 +736,7 @@ impl<'a> ParserState<'a> {
                 xml_id,
                 name,
                 media_id,
+                nested_sequence_id,
                 frame_rate,
                 start_frame: raw_start.max(0),
                 end_frame: raw_end.max(0),
@@ -666,8 +745,10 @@ impl<'a> ParserState<'a> {
                 enabled,
                 motion,
                 opacity,
+                opacity_keyframes,
                 speed,
                 reverse,
+                time_remap_keyframes,
                 markers,
                 head_transition_idx: None,
                 tail_transition_idx: None,
@@ -686,11 +767,86 @@ impl<'a> ParserState<'a> {
     ) -> AudioTrackIr {
         let enabled = track_node.bool_of("enabled").unwrap_or(true);
         let locked = track_node.bool_of("locked").unwrap_or(false);
-        let mut clips = Vec::new();
 
-        for ch in track_node.children_named("clipitem") {
-            if let Some(clip) = self.parse_audio_clipitem(ch, seq_rate, raw_links) {
-                clips.push(clip);
+        enum AudioTrackEntry {
+            Clip(Box<AudioClipItemIr>, bool, bool),
+            Transition(TransitionIr),
+        }
+
+        let mut entries: Vec<AudioTrackEntry> = Vec::new();
+        for ch in &track_node.children {
+            match ch.tag.as_str() {
+                "clipitem" => {
+                    if let Some((clip, start_neg, end_neg)) =
+                        self.parse_audio_clipitem(ch, seq_rate, raw_links)
+                    {
+                        entries.push(AudioTrackEntry::Clip(Box::new(clip), start_neg, end_neg));
+                    }
+                }
+                "transitionitem" => {
+                    if let Some(tr) = self.parse_audio_transition(ch) {
+                        entries.push(AudioTrackEntry::Transition(tr));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut clips: Vec<AudioClipItemIr> = Vec::new();
+        let mut transitions: Vec<TransitionIr> = Vec::new();
+
+        for i in 0..entries.len() {
+            match &entries[i] {
+                AudioTrackEntry::Clip(c, start_neg, end_neg) => {
+                    let mut clip = (**c).clone();
+
+                    if i > 0
+                        && let AudioTrackEntry::Transition(tr) = &entries[i - 1]
+                    {
+                        let tr_idx = transitions.len().saturating_sub(1);
+                        if *start_neg {
+                            clip.start_frame = tr.cut_frame;
+                            let post_overlap = (tr.end_frame - tr.cut_frame).max(0);
+                            clip.in_frame += post_overlap;
+                        }
+                        if (clip.start_frame - tr.cut_frame).abs() <= 1 {
+                            clip.head_transition_idx = Some(tr_idx);
+                            if let Some(t_mut) = transitions.get_mut(tr_idx) {
+                                t_mut.has_incoming_clip = true;
+                            }
+                        }
+                    }
+
+                    if i + 1 < entries.len()
+                        && let AudioTrackEntry::Transition(tr) = &entries[i + 1]
+                    {
+                        let next_tr_idx = transitions.len();
+                        if *end_neg {
+                            clip.end_frame = tr.cut_frame;
+                            let pre_overlap = (tr.cut_frame - tr.start_frame).max(0);
+                            clip.out_frame = (clip.out_frame - pre_overlap).max(clip.in_frame);
+                        }
+                        if (clip.end_frame - tr.cut_frame).abs() <= 1 {
+                            clip.tail_transition_idx = Some(next_tr_idx);
+                        }
+                    }
+
+                    if clip.end_frame <= clip.start_frame {
+                        let dur = (clip.out_frame - clip.in_frame).max(1);
+                        clip.end_frame = clip.start_frame + dur;
+                    }
+
+                    clips.push(clip);
+                }
+                AudioTrackEntry::Transition(tr) => {
+                    let mut t = tr.clone();
+                    if let Some(prev) = clips.last()
+                        && (prev.end_frame - t.cut_frame).abs() <= 1
+                    {
+                        t.has_outgoing_clip = true;
+                    }
+                    transitions.push(t);
+                }
             }
         }
 
@@ -699,6 +855,7 @@ impl<'a> ParserState<'a> {
             enabled,
             locked,
             clips,
+            transitions,
         }
     }
 
@@ -707,28 +864,27 @@ impl<'a> ParserState<'a> {
         node: &XmlNode,
         seq_rate: FrameRate,
         raw_links: &mut Vec<Vec<String>>,
-    ) -> Option<AudioClipItemIr> {
-        let file_node = node.child("file")?;
-        let media_id = self.resolve_file_ref(file_node)?;
-        let _asset_channels = if let Some(asset) = self.media_map.get_mut(&media_id) {
-            asset.has_audio = true;
-            asset.audio_channels
+    ) -> Option<(AudioClipItemIr, bool, bool)> {
+        let (media_id, nested_sequence_id) = if let Some(seq_node) = node.child("sequence") {
+            let sid = self.resolve_nested_sequence(seq_node);
+            (String::new(), Some(sid))
         } else {
-            2
+            let file_node = node.child("file")?;
+            let mid = self.resolve_file_ref(file_node)?;
+            if let Some(asset) = self.media_map.get_mut(&mid) {
+                asset.has_audio = true;
+            }
+            (mid, None)
         };
 
-        let xml_id = node.attr("id").unwrap_or(&media_id).to_string();
+        let fallback_id = nested_sequence_id.as_deref().unwrap_or(&media_id);
+        let xml_id = node.attr("id").unwrap_or(fallback_id).to_string();
         let name = node.text_of("name").unwrap_or("Audio Clip").to_string();
         let frame_rate = parse_rate(node.child("rate")).unwrap_or(seq_rate);
-        let start_frame = node.i64_of("start").unwrap_or(0).max(0);
+        let raw_start = node.i64_of("start").unwrap_or(0);
+        let raw_end = node.i64_of("end").unwrap_or(-1);
         let in_frame = node.i64_of("in").unwrap_or(0).max(0);
         let out_frame = node.i64_of("out").unwrap_or(in_frame + 1);
-        let raw_end = node.i64_of("end").unwrap_or(-1);
-        let end_frame = if raw_end > start_frame {
-            raw_end
-        } else {
-            start_frame + (out_frame - in_frame).max(1)
-        };
         let enabled = node.bool_of("enabled").unwrap_or(true);
 
         let source_channel_index = node
@@ -738,6 +894,7 @@ impl<'a> ParserState<'a> {
             .max(1);
 
         let mut level = 1.0;
+        let mut level_keyframes: Vec<ScalarKeyframe> = Vec::new();
         let mut pan = 0.0;
         let mut speed = 1.0;
         let mut reverse = false;
@@ -748,10 +905,12 @@ impl<'a> ParserState<'a> {
                 match eid {
                     "audiolevels" => {
                         for p in effect.children_named("parameter") {
-                            if p.text_of("parameterid") == Some("level")
-                                && let Some(v) = p.f64_of("value") {
+                            if p.text_of("parameterid") == Some("level") {
+                                if let Some(v) = p.f64_of("value") {
                                     level = v.max(0.0);
                                 }
+                                level_keyframes = parse_scalar_keyframes(p, Some((0.0, 100.0)));
+                            }
                         }
                     }
                     "audiopan" => {
@@ -785,23 +944,67 @@ impl<'a> ParserState<'a> {
         // Refined after full sequence link resolution in `parse_fcp7_xml`.
         let channel_count = 1;
 
-        Some(AudioClipItemIr {
-            xml_id,
+        Some((
+            AudioClipItemIr {
+                xml_id,
+                name,
+                media_id,
+                nested_sequence_id,
+                frame_rate,
+                start_frame: raw_start.max(0),
+                end_frame: raw_end.max(0),
+                in_frame,
+                out_frame,
+                enabled,
+                source_channel_index,
+                channel_count,
+                level,
+                level_keyframes,
+                pan,
+                speed,
+                reverse,
+                markers,
+                head_transition_idx: None,
+                tail_transition_idx: None,
+            },
+            raw_start < 0,
+            raw_end < 0,
+        ))
+    }
+
+    fn parse_audio_transition(&mut self, node: &XmlNode) -> Option<TransitionIr> {
+        let start_frame = node.i64_of("start")?;
+        let end_frame = node.i64_of("end")?;
+        let alignment = node.text_of("alignment").unwrap_or("center");
+        let cut_frame = match alignment {
+            "start" | "start-black" => start_frame,
+            "end" | "end-black" => end_frame,
+            _ => (start_frame + end_frame) / 2,
+        };
+        let (name, effect_id) = if let Some(eff) = node.child("effect") {
+            let id = eff.text_of("effectid").unwrap_or("Constant Power").to_string();
+            let low = id.to_ascii_lowercase();
+            let mapped = if low.contains("0db") || low.contains("gain") {
+                "Constant Gain"
+            } else if low.contains("exp") {
+                "Exponential Fade"
+            } else {
+                "Constant Power"
+            };
+            (mapped.to_string(), mapped.to_string())
+        } else {
+            // DaVinci Resolve omits <effect> on audio <transitionitem>; default to Premiere Cmd+D Constant Power.
+            ("Constant Power".to_string(), "Constant Power".to_string())
+        };
+
+        Some(TransitionIr {
             name,
-            media_id,
-            frame_rate,
+            effect_id,
             start_frame,
             end_frame,
-            in_frame,
-            out_frame,
-            enabled,
-            source_channel_index,
-            channel_count,
-            level,
-            pan,
-            speed,
-            reverse,
-            markers,
+            cut_frame,
+            has_outgoing_clip: false,
+            has_incoming_clip: false,
         })
     }
 
@@ -842,6 +1045,61 @@ impl<'a> ParserState<'a> {
             has_incoming_clip: false,
         })
     }
+}
+
+fn parse_scalar_keyframes(
+    param_node: &XmlNode,
+    clamp_range: Option<(f64, f64)>,
+) -> Vec<ScalarKeyframe> {
+    let mut list: Vec<ScalarKeyframe> = param_node
+        .children_named("keyframe")
+        .filter_map(|kf| {
+            let frame = kf.i64_of("when")?;
+            let raw = kf.f64_of("value")?;
+            let value = match clamp_range {
+                Some((lo, hi)) => raw.clamp(lo, hi),
+                None => raw,
+            };
+            Some(ScalarKeyframe { frame, value })
+        })
+        .collect();
+    list.sort_by_key(|k| k.frame);
+    let mut deduped: Vec<ScalarKeyframe> = Vec::with_capacity(list.len());
+    for kf in list {
+        if let Some(last) = deduped.last_mut()
+            && last.frame == kf.frame
+        {
+            *last = kf;
+        } else {
+            deduped.push(kf);
+        }
+    }
+    deduped
+}
+
+fn parse_point_keyframes(param_node: &XmlNode) -> Vec<PointKeyframe> {
+    let mut list: Vec<PointKeyframe> = param_node
+        .children_named("keyframe")
+        .filter_map(|kf| {
+            let frame = kf.i64_of("when")?;
+            let val = kf.child("value")?;
+            let x = val.f64_of("horiz").unwrap_or(0.0);
+            let y = val.f64_of("vert").unwrap_or(0.0);
+            Some(PointKeyframe { frame, x, y })
+        })
+        .collect();
+    list.sort_by_key(|k| k.frame);
+    let mut deduped: Vec<PointKeyframe> = Vec::with_capacity(list.len());
+    for kf in list {
+        if let Some(last) = deduped.last_mut()
+            && last.frame == kf.frame
+        {
+            *last = kf;
+        } else {
+            deduped.push(kf);
+        }
+    }
+    deduped
 }
 
 fn parse_rate(rate_node: Option<&XmlNode>) -> Option<FrameRate> {
@@ -1027,11 +1285,15 @@ pub fn parse_fcp7_xml(xml: &str, mappings: &[PathMapping]) -> Result<ProjectIr> 
 
         for at in &mut seq.audio_tracks {
             for c in &mut at.clips {
-                let asset_ch = state
-                    .media_map
-                    .get(&c.media_id)
-                    .map(|m| m.audio_channels)
-                    .unwrap_or(1);
+                let asset_ch = if c.nested_sequence_id.is_some() {
+                    2
+                } else {
+                    state
+                        .media_map
+                        .get(&c.media_id)
+                        .map(|m| m.audio_channels)
+                        .unwrap_or(1)
+                };
                 if asset_ch >= 2 && c.source_channel_index == 1 && !split_stereo_ids.contains(&c.xml_id) {
                     c.channel_count = 2;
                 } else {

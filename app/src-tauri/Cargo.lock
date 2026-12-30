@@ -2428,7 +2428,7 @@ dependencies = [
 
 [[package]]
 name = "prproj-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "quick-xml 0.37.5",
@@ -4362,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "xml2pr-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "prproj-core",
  "serde",
