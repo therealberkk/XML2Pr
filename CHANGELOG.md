@@ -6,11 +6,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Changed
-- Switched project license from MIT to GNU Affero General Public License v3.0 (`AGPL-3.0`).
-- Updated the batch conversion demo GIF in `docs/xml2pr-batch-demo-v3.gif` to show `.xml`, `.otio`, and `.fcpxml` inputs together.
-- Rewrote and expanded project documentation (`README.md`, `README.tr.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and GitHub issue/PR templates).
-
 ## [0.3.0] - 2026-12-30
 
 ### Added
@@ -25,6 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Audio Pan**: maps clip pan values to audio track stereo panner balance (`Balance`).
 - **Clip label colors**: maps clip labels to Premiere `BE.Prefs.LabelColors` entries.
 - **Pre-flight missing media check**: reports local media paths not found on disk before conversion in both the desktop app and CLI JSON inspection output.
+
+### Changed
+- Switched project license from MIT to GNU Affero General Public License v3.0 (`AGPL-3.0-only`).
+- Updated the batch conversion demo GIF in `docs/xml2pr-batch-demo-v3.gif` to show `.xml`, `.otio`, and `.fcpxml` inputs together.
+- Rewrote and expanded project documentation (`README.md`, `README.tr.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and GitHub issue/PR templates).
 
 ### Fixed
 - Included required `BinaryHash` attributes on Premiere caption payload nodes so captions render actual UTF-8 subtitle text instead of placeholder `"Type your caption"` entries.
