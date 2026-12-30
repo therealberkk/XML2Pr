@@ -194,7 +194,9 @@ npx tauri build
 
 ## Katkıda Bulunma
 
-Farklı DaVinci Resolve sürümlerinden gelen örnek FCP 7 XML uç durumları, Windows veya farklı Premiere sürümlerinde test geri bildirimleri, keyframe desteği veya FCPXML / OTIO giriş parser'ları için katkılarınızı bekliyoruz. Detaylar için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına göz atın.
+XML2Pr başlangıçta kendi kurgu iş akışımdaki sorunu çözmek için geliştirildi. Aynı problemle karşılaşan diğer editörlere de faydalı olması için açık kaynak olarak paylaşıyorum. Katkılar, hata bildirimleri ve örnek XML dosyaları memnuniyetle karşılanır.
+
+Özellikle farklı kurgu programlarından gelen FCP 7 XML uç durumları, Windows veya eski Premiere Pro sürümlerindeki test geri bildirimleri, keyframe desteği ve FCPXML / OTIO giriş parser'ları çok faydalı olacaktır. Detaylar için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına göz atın.
 
 ## Lisans
 

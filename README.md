@@ -205,7 +205,9 @@ npx tauri build
 
 ## Contributing
 
-Contributions are welcome — especially sample FCP 7 XML edge cases from different DaVinci Resolve versions, compatibility test reports on Windows or older Premiere versions, keyframe support, or additional input parsers (FCPXML / OTIO). See [CONTRIBUTING.md](CONTRIBUTING.md).
+XML2Pr was originally built to solve my own editing workflow. I'm sharing it publicly in case it helps other editors facing the same problem. Contributions, bug reports and sample XML files are welcome.
+
+Especially helpful: FCP 7 XML edge cases from different NLEs, compatibility reports on Windows or older Premiere Pro versions, keyframe support, and additional input parsers (FCPXML / OTIO). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
