@@ -2,7 +2,7 @@
 
 # XML2Pr
 
-**Convert DaVinci Resolve FCP 7 XML timelines directly into native Adobe Premiere Pro (`.prproj`) projects — offline, without Premiere installed.**
+**Convert FCP 7 XML (`xmeml`) timelines from DaVinci Resolve — and other NLEs or rough-cut tools — directly into native Adobe Premiere Pro (`.prproj`) projects, offline without Premiere installed.**
 
 **English** · [Türkçe](README.tr.md)
 
@@ -52,7 +52,9 @@ Every release is verified against real DaVinci Resolve exports opened directly i
 | **Adobe Premiere Pro** | `Premiere Pro 2027` (`27.0.1`, build `27.0.1.7`, schema `Version="46"`) | macOS (Apple Silicon) | Verified — opens with zero warnings |
 
 > [!NOTE]
-> Older Premiere Pro versions refuse higher project schema versions (`Version="46"`). If your client runs an older Premiere release, you can experiment with `--schema-version` in the CLI, though older versions have not yet been verified. Reports from Windows and additional Resolve/Premiere versions are very welcome via [Issues](../../issues).
+> **Other NLEs & rough-cut tools:** Although XML2Pr is primarily built and verified against **DaVinci Resolve**, the parser reads standard **FCP 7 XML (`xmeml` v4 / v5)** — meaning it also works with standard FCP 7 XML exports from tools like Descript, Gling, TimeBolt, Shotcut, Kdenlive, Vegas Pro, or Premiere Pro itself. If you hit an edge case from another tool, feel free to share an anonymized sample XML via [Issues](../../issues).
+>
+> **Older Premiere Pro versions:** Older releases refuse higher project schema versions (`Version="46"`). You can experiment with `--schema-version` in the CLI, though older versions have not yet been verified. Reports from Windows and additional versions are very welcome.
 
 ---
 

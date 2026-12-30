@@ -2,7 +2,7 @@
 
 # XML2Pr
 
-**DaVinci Resolve FCP 7 XML zaman çizelgelerini Adobe Premiere Pro kurulu olmadan doğrudan yerel `.prproj` proje dosyasına dönüştürün.**
+**DaVinci Resolve ve FCP 7 XML (`xmeml`) çıktısı veren diğer kurgu araçlarından doğrudan yerel Adobe Premiere Pro (`.prproj`) projesi üretin — Premiere kurulu olmadan, tamamen offline.**
 
 [English](README.md) · **Türkçe**
 
@@ -52,7 +52,9 @@ Dönüştürücü çıktıları gerçek DaVinci Resolve XML'leriyle doğrudan Ad
 | **Adobe Premiere Pro** | `Premiere Pro 2027` (`27.0.1`, build `27.0.1.7`, şema `Version="46"`) | macOS (Apple Silicon) | Doğrulandı — uyarısız açıldı |
 
 > [!NOTE]
-> Daha eski Premiere Pro sürümleri yüksek şema numaralı (`Version="46"`) projeleri açmaz. CLI'da `--schema-version` parametresiyle deneme yapılabilir ancak eski sürümler henüz resmi olarak test edilmemiştir. Windows ve farklı sürümlerden test bildirimlerinizi [Issues](../../issues) üzerinden paylaşabilirsiniz.
+> **Diğer NLE ve kurgu araçları:** XML2Pr öncelikli olarak **DaVinci Resolve** ile test edilip doğrulanmıştır; ancak çekirdek parser standart **FCP 7 XML (`xmeml` v4 / v5)** şemasını okuduğu için Descript, Gling, TimeBolt, Shotcut, Kdenlive, Vegas Pro veya Premiere Pro'nun kendi XML çıktılarıyla da çalışır. Farklı bir araçta özel bir XML farkına rastlarsanız anonimleştirilmiş örneği [Issues](../../issues) üzerinden paylaşabilirsiniz.
+>
+> **Eski Premiere Pro sürümleri:** Daha eski Premiere sürümleri yüksek şema numaralı (`Version="46"`) projeleri açmaz. CLI'da `--schema-version` parametresiyle deneme yapılabilir ancak eski sürümler henüz resmi olarak test edilmemiştir. Windows ve farklı sürümlerden test bildirimlerinizi bekliyoruz.
 
 ---
 
