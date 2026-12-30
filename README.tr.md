@@ -37,7 +37,7 @@ Kurgunuzu **DaVinci Resolve** üzerinde yapıyor (veya Adobe aboneliğinizi sonl
 ## Kullanım Önizlemesi
 
 <div align="center">
-<img src="docs/demo.gif" alt="XML2Pr kullanım akışı — Resolve XML sürükle, önizle ve .prproj oluştur" width="700" />
+<img src="docs/workflow-demo.gif" alt="XML2Pr kullanım akışı — Resolve XML sürükle, önizle, .prproj oluştur ve Finder'da gör" width="700" />
 </div>
 
 ---

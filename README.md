@@ -37,7 +37,7 @@ If you cut in **DaVinci Resolve** (or canceled your Adobe subscription) but occa
 ## Demo
 
 <div align="center">
-<img src="docs/demo.gif" alt="XML2Pr workflow demo — drag Resolve XML, preview timeline, generate .prproj" width="700" />
+<img src="docs/workflow-demo.gif" alt="XML2Pr workflow demo — drag Resolve XML, preview timeline, generate .prproj, reveal in Finder" width="700" />
 </div>
 
 ---
