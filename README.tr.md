@@ -21,12 +21,12 @@
 
 ## Neden XML2Pr?
 
-Kurgunuzu **DaVinci Resolve Free** üzerinde yapıyor (veya Adobe aboneliğinizi sonlandırdıysanız) ancak ara sıra müşteriye ya da ajansa doğrudan açılabilir bir `.prproj` rough cut teslim etmeniz gerekiyorsa, sadece *File → Import XML → Save* yapmak için ücretli Premiere Pro aboneliği tutmak zorunda kalıyorsunuz.
+Kurgunuzu **DaVinci Resolve** üzerinde yapıyor (veya Adobe aboneliğinizi sonlandırdıysanız) ancak ara sıra müşteriye ya da ajansa doğrudan açılabilir bir `.prproj` rough cut teslim etmeniz gerekiyorsa, sadece *File → Import XML → Save* yapmak için ücretli Premiere Pro aboneliği tutmak zorunda kalıyorsunuz.
 
 **XML2Pr** bu bağımlılığı ortadan kaldırır:
 
 - **%100 offline ve hızlı** — Rust ile yazıldı; Adobe yazılımı kurulu olmadan milisaniyeler içinde dönüşüm yapar.
-- **Gelecek sürümlerle uyumlu** — Temiz ve geçerli Premiere Pro proje şeması üretir; gelecekteki tüm Premiere sürümleri dosyayı açarken otomatik yükseltir (auto-upgrade).
+- **Temiz ve sade `.prproj` şeması** — Standart Premiere Pro proje grafiği (`Version="46"`) üretir. Premiere Pro geleneksel olarak eski proje dosyalarını açarken otomatik yükseltir; ancak Adobe'nin gelecekte yapabileceği köklü format değişiklikleri garanti edilemez.
 - **Kare hassasiyetinde zamanlama** — Premiere'in `254.016.000.000` tick/sn tam sayı matematiğiyle **23.976, 24, 25, 29.97 DF/NDF, 30, 50, 59.94 DF/NDF ve 60 fps** ile **1080p, 4K UHD ve 9:16 Dikey** desteği.
 - **Yerleşik Graph Integrity Validator** — `.prproj` olarak sıkıştırmadan önce tüm `ObjectID`/`ObjectRef` ve `ObjectUID`/`ObjectURef` bağlantılarını doğrular; bozuk proje dosyası üretimini engeller.
 - **Mac ↔ Windows medya yolu eşleme** — Mac'te kurgulayıp Windows'a gönderirken klasör öneklerini otomatik dönüştürür (örn. `/Volumes/Proje` → `D:\Proje`).
@@ -34,9 +34,65 @@ Kurgunuzu **DaVinci Resolve Free** üzerinde yapıyor (veya Adobe aboneliğinizi
 
 ---
 
+## Kullanım Önizlemesi
+
+<div align="center">
+<img src="docs/demo.gif" alt="XML2Pr kullanım akışı — Resolve XML sürükle, önizle ve .prproj oluştur" width="700" />
+</div>
+
+---
+
+## Test Edilen Sürümler
+
+Dönüştürücü çıktıları gerçek DaVinci Resolve XML'leriyle doğrudan Adobe Premiere Pro içinde açılarak doğrulanmıştır:
+
+| Yazılım | Test Edilen Sürüm | Platform | Sonuç |
+| :--- | :--- | :--- | :--- |
+| **DaVinci Resolve** | `21.2.2` *(File → Export → Timeline → FCP 7 XML v5)* | macOS (Apple Silicon) | Doğrulandı |
+| **Adobe Premiere Pro** | `Premiere Pro 2027` (`27.0.1`, build `27.0.1.7`, şema `Version="46"`) | macOS (Apple Silicon) | Doğrulandı — uyarısız açıldı |
+
+> [!NOTE]
+> Daha eski Premiere Pro sürümleri yüksek şema numaralı (`Version="46"`) projeleri açmaz. CLI'da `--schema-version` parametresiyle deneme yapılabilir ancak eski sürümler henüz resmi olarak test edilmemiştir. Windows ve farklı sürümlerden test bildirimlerinizi [Issues](../../issues) üzerinden paylaşabilirsiniz.
+
+---
+
+## Gerçek Proje Dönüşüm Örnekleri
+
+Aşağıdaki her iki örnek de `fixtures/resolve_xml/` klasöründe bulunur; repoyu klonladıktan sonra birebir çalıştırıp inceleyebilirsiniz:
+
+### 1. Çok Kanallı Rough Cut (`02_resolve_roughcut.xml`)
+Doğrudan **DaVinci Resolve 21.2.2**'den dışa aktarılmıştır (`1920×1080 @ 30 fps`):
+- **Giriş:** 3 video kanalı (`V1` bağlı kesmeler + Resolve `-1` sınırlı Cross Dissolve, `V2` & `V3` bağımsız B-roll), 3 ses kanalı (`A1` bağlı stereo, `A2` stereo kanalda mono klip, `A3` kesilmiş stereo müzik), 4 medya dosyası.
+- **Çıktı:** `14.0 KB` `.prproj` · **238 doğrulanmış Premiere nesnesi** · dönüşüm süresi **~5 ms**.
+- **Komut:**
+  ```bash
+  xml2pr fixtures/resolve_xml/02_resolve_roughcut.xml -o roughcut.prproj
+  ```
+
+### 2. Çoklu FPS & Çözünürlük Paketi (`probe_all_specs.xml`)
+Tek projede 10 farklı sekans:
+- **Kare hızları:** `23.976`, `24`, `25`, `29.97 DF`, `29.97 NDF`, `30`, `50`, `59.94 DF`, `60 fps`
+- **Çözünürlükler:** `1920×1080` (HD), `3840×2160` (4K UHD @ 60 fps), `1080×1920` (9:16 Dikey)
+- **Kurgu öğeleri:** 3 Bin, bağlı stereo & mono ses kanalları, Cross Dissolve, `-12 dB` ses seviyesi, `%120` Scale / `5°` Rotation / `%75` Opacity, `%50` sabit hız, sekans & klip marker'ları.
+- **Çıktı:** `27.3 KB` `.prproj` · **714 doğrulanmış Premiere nesnesi** · 10 sekansın tamamı Premiere Pro 2027'de sorunsuz açıldı.
+- **Komut:**
+  ```bash
+  xml2pr fixtures/resolve_xml/probe_all_specs.xml -o all_specs.prproj
+  ```
+
+---
+
+## Timeline Karşılaştırması (DaVinci Resolve → Premiere Pro)
+
+| Kaynak Timeline — DaVinci Resolve `21.2.2` | Dönüştürülmüş `.prproj` — Adobe Premiere Pro `27.0.1` |
+| :---: | :---: |
+| <img src="docs/resolve-timeline.png" alt="DaVinci Resolve 21.2.2 kaynak rough cut zaman çizelgesi" width="100%" /> | *Dönüştürülen `02_resolve_roughcut.xml` dosyası `V1–V3`, `A1–A3`, Cross Dissolve ve ses/görüntü senkronuyla birebir açılır — Premiere Pro ekran görüntüsü yakında eklenecek.* |
+
+---
+
 ## Ne Geçer, Ne Geçmez? (Dürüst Uyumluluk Tablosu)
 
-XML2Pr, **rough cut ve temiz offline kurgu teslimi** için tasarlanmıştır. DaVinci Resolve'un FCP 7 XML çıktısı zaten özel efektleri dışa aktarmadığı için, XML2Pr kurgu iskeletini %100 doğru aktarmaya odaklanır ve desteklenmeyen öğeleri açıkça raporlar.
+XML2Pr, **rough cut ve temiz offline kurgu teslimi** için tasarlanmıştır. DaVinci Resolve'un FCP 7 XML çıktısı zaten özel efektleri dışa aktarmadığı için, XML2Pr kurgu iskeletini doğru aktarmaya odaklanır ve desteklenmeyen öğeleri açıkça raporlar.
 
 | Özellik | Durum | Notlar |
 | :--- | :---: | :--- |
@@ -66,7 +122,7 @@ Deliver sayfasından render almanıza **gerek yoktur**.
 3. **FCP 7 XML Files (`.xml`)** formatını seçip kaydedin.
 
 ### 2. XML2Pr Masaüstü Uygulaması ile Dönüştürme
-1. [Releases](../../releases) sayfasından macOS (`.dmg` / `.app`) veya Windows (`.exe` / `.msi`) sürümünü indirin.
+1. [Releases](../../releases) sayfasından macOS (`.dmg`) veya Windows (`.exe` / `.msi`) sürümünü indirin.
 2. `.xml` dosyasını pencereye sürükleyip bırakın — XML2Pr, kanalların ve kesmelerin orantılı mini timeline önizlemesini anında gösterir.
 3. *(İsteğe bağlı)* Sağ üstteki ayar ikonundan dili (**English / Türkçe**) değiştirebilir veya **Mac ↔ Windows** medya yolu eşlemesi ekleyebilirsiniz.
 4. **`.prproj Oluştur`** butonuna tıklayın ve **Klasörde Göster** ile dosyanızı teslim edin.
@@ -136,7 +192,7 @@ npx tauri build
 
 ## Katkıda Bulunma
 
-Farklı DaVinci Resolve sürümlerinden gelen örnek FCP 7 XML uç durumları, keyframe desteği veya FCPXML / OTIO giriş parser'ları için katkılarınızı bekliyoruz. Detaylar için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına göz atın.
+Farklı DaVinci Resolve sürümlerinden gelen örnek FCP 7 XML uç durumları, Windows veya farklı Premiere sürümlerinde test geri bildirimleri, keyframe desteği veya FCPXML / OTIO giriş parser'ları için katkılarınızı bekliyoruz. Detaylar için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasına göz atın.
 
 ## Lisans
 

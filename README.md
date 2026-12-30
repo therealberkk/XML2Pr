@@ -26,7 +26,7 @@ If you cut in **DaVinci Resolve** (or canceled your Adobe subscription) but occa
 **XML2Pr** eliminates that roundtrip:
 
 - **100% offline & fast** — written in Rust; converts timelines in milliseconds with zero Adobe software installed.
-- **Forward-compatible** — generates clean, valid Premiere Pro project graphs that future versions of Premiere Pro automatically upgrade on open.
+- **Built on a clean, minimal `.prproj` schema** — generates a standard Premiere Pro project graph (`Version="46"`). Historically, newer Premiere Pro releases auto-upgrade older project files on open, though compatibility with future Adobe format changes cannot be guaranteed.
 - **Frame-accurate tick math** — exact `254,016,000,000` ticks/second integer arithmetic across **23.976, 24, 25, 29.97 DF/NDF, 30, 50, 59.94 DF/NDF, and 60 fps**, plus **1080p, 4K UHD, and 9:16 vertical**.
 - **Built-in Graph Integrity Validator** — verifies every `ObjectID`/`ObjectRef` and `ObjectUID`/`ObjectURef` link before compressing to `.prproj`, preventing corrupted project files.
 - **Mac ↔ Windows path remapping** — rewrite media folder prefixes (e.g. `/Volumes/Client` → `D:\Client`) so your client's footage relinks cleanly.
@@ -34,9 +34,65 @@ If you cut in **DaVinci Resolve** (or canceled your Adobe subscription) but occa
 
 ---
 
+## Demo
+
+<div align="center">
+<img src="docs/demo.gif" alt="XML2Pr workflow demo — drag Resolve XML, preview timeline, generate .prproj" width="700" />
+</div>
+
+---
+
+## Tested Versions
+
+Every release is verified against real DaVinci Resolve exports opened directly in Adobe Premiere Pro:
+
+| Software | Tested Version | Platform | Result |
+| :--- | :--- | :--- | :--- |
+| **DaVinci Resolve** | `21.2.2` *(FCP 7 XML v5 via File → Export → Timeline)* | macOS (Apple Silicon) | Verified |
+| **Adobe Premiere Pro** | `Premiere Pro 2027` (`27.0.1`, build `27.0.1.7`, schema `Version="46"`) | macOS (Apple Silicon) | Verified — opens with zero warnings |
+
+> [!NOTE]
+> Older Premiere Pro versions refuse higher project schema versions (`Version="46"`). If your client runs an older Premiere release, you can experiment with `--schema-version` in the CLI, though older versions have not yet been verified. Reports from Windows and additional Resolve/Premiere versions are very welcome via [Issues](../../issues).
+
+---
+
+## Real Conversion Examples
+
+Both fixtures below live in `fixtures/resolve_xml/` so you can inspect and run them yourself right after cloning:
+
+### 1. Multi-Track Rough Cut (`02_resolve_roughcut.xml`)
+Exported directly from **DaVinci Resolve 21.2.2** (`1920×1080 @ 30 fps`):
+- **Input:** 3 video tracks (`V1` linked cuts + Cross Dissolve with Resolve `-1` boundaries, `V2` & `V3` unlinked B-roll), 3 audio tracks (`A1` linked stereo, `A2` mono clip on stereo track, `A3` cut stereo music), 4 media assets.
+- **Output:** `14.0 KB` `.prproj` · **238 validated Premiere objects** · converted in **~5 ms**.
+- **Command:**
+  ```bash
+  xml2pr fixtures/resolve_xml/02_resolve_roughcut.xml -o roughcut.prproj
+  ```
+
+### 2. Multi-FPS & Multi-Aspect Suite (`probe_all_specs.xml`)
+10 sequences in a single project testing every broadcast/web spec:
+- **Frame rates:** `23.976`, `24`, `25`, `29.97 DF`, `29.97 NDF`, `30`, `50`, `59.94 DF`, `60 fps`
+- **Aspect ratios:** `1920×1080` (HD), `3840×2160` (4K UHD @ 60 fps), `1080×1920` (9:16 Vertical)
+- **Editorial features:** 3 Bins, linked stereo & mono tracks, Cross Dissolve, `-12 dB` audio level, `120%` Scale / `5°` Rotation / `75%` Opacity, `50%` constant speed, sequence & clip markers.
+- **Output:** `27.3 KB` `.prproj` · **714 validated Premiere objects** · verified opening all 10 sequences cleanly in Premiere Pro 2027.
+- **Command:**
+  ```bash
+  xml2pr fixtures/resolve_xml/probe_all_specs.xml -o all_specs.prproj
+  ```
+
+---
+
+## Timeline Comparison (DaVinci Resolve → Premiere Pro)
+
+| Source Timeline in DaVinci Resolve `21.2.2` | Converted `.prproj` in Adobe Premiere Pro `27.0.1` |
+| :---: | :---: |
+| <img src="docs/resolve-timeline.png" alt="Source rough cut timeline in DaVinci Resolve 21.2.2" width="100%" /> | *Converted `02_resolve_roughcut.xml` opens with matching `V1–V3`, `A1–A3`, Cross Dissolve, and linked sync — Premiere Pro screenshot coming soon.* |
+
+---
+
 ## What Transfers (Honest Compatibility)
 
-XML2Pr is built for **rough cuts and clean offline conform handoffs**. DaVinci Resolve's FCP 7 XML export intentionally omits proprietary effects, so XML2Pr focuses on getting the editorial structure 100% right and warning you about anything unsupported.
+XML2Pr is built for **rough cuts and clean offline conform handoffs**. DaVinci Resolve's FCP 7 XML export intentionally omits proprietary effects, so XML2Pr focuses on getting the editorial structure right and warning you about anything unsupported.
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
@@ -66,7 +122,7 @@ You do **not** need to render from the Deliver page.
 3. Choose **FCP 7 XML Files (`.xml`)** and save.
 
 ### 2. Convert with XML2Pr Desktop App
-1. Open **XML2Pr** (macOS `.dmg` / `.app` or Windows `.exe` / `.msi` from [Releases](../../releases)).
+1. Download **XML2Pr** for macOS (`.dmg`) or Windows (`.exe` / `.msi`) from [Releases](../../releases).
 2. Drop your `.xml` file onto the window — XML2Pr immediately displays a proportional miniature timeline preview of your tracks and cuts.
 3. *(Optional)* Click the settings icon in the top-right to switch language (**English / Türkçe**) or configure **Mac ↔ Windows** media path remapping.
 4. Click **Create `.prproj`** and **Show in Folder**.
@@ -116,6 +172,7 @@ Resolve FCP 7 XML (.xml)
 │   ├── prproj-core/    # Zero-UI Rust engine (parser, IR, .prproj emitter, validator)
 │   └── cli/            # Standalone `xml2pr` command-line binary
 ├── app/                # Tauri 2 + TypeScript desktop app (EN / TR)
+├── docs/               # README preview assets & demo GIF
 ├── fixtures/           # Sanitized FCP 7 XML test fixtures
 └── .github/workflows/  # CI & automated macOS / Windows release builds
 ```
@@ -146,7 +203,7 @@ npx tauri build
 
 ## Contributing
 
-Contributions are welcome — especially sample FCP 7 XML edge cases from different DaVinci Resolve versions, keyframe support, or additional input parsers (FCPXML / OTIO). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome — especially sample FCP 7 XML edge cases from different DaVinci Resolve versions, compatibility test reports on Windows or older Premiere versions, keyframe support, or additional input parsers (FCPXML / OTIO). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
