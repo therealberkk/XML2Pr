@@ -40,7 +40,7 @@ Kurgunuzu **DaVinci Resolve** veya **Final Cut Pro** üzerinde yapıyor (ya da A
 ## Kullanım Önizlemesi
 
 <div align="center">
-<img src="docs/xml2pr-batch-demo.gif" alt="XML2Pr toplu dönüştürme akışı — XML ve OTIO dosyalarını aynı anda sürükle, .prproj oluştur ve Finder'da gör" width="700" />
+<img src="docs/xml2pr-batch-demo-v3.gif" alt="XML2Pr toplu dönüştürme akışı — XML, OTIO ve FCPXML dosyalarını aynı anda sürükle, .prproj oluştur ve Finder'da gör" width="700" />
 </div>
 
 ---

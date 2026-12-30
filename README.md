@@ -40,7 +40,7 @@ If you cut in **DaVinci Resolve** or **Final Cut Pro** (or canceled your Adobe s
 ## Demo
 
 <div align="center">
-<img src="docs/xml2pr-batch-demo.gif" alt="XML2Pr batch conversion demo — drag .xml and .otio files together, convert to .prproj, reveal in Finder" width="700" />
+<img src="docs/xml2pr-batch-demo-v3.gif" alt="XML2Pr batch conversion demo — drag .xml, .otio and .fcpxml files together, convert to .prproj, reveal in Finder" width="700" />
 </div>
 
 ---
