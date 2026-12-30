@@ -21,7 +21,7 @@
 
 ## Why XML2Pr?
 
-If you cut in **DaVinci Resolve Free** (or canceled your Adobe subscription) but occasionally need to deliver a ready-to-open `.prproj` rough cut to a client or agency, Premiere normally forces you to keep a paid subscription just to run *File → Import XML → Save*.
+If you cut in **DaVinci Resolve** (or canceled your Adobe subscription) but occasionally need to deliver a ready-to-open `.prproj` rough cut to a client or agency, Premiere normally forces you to keep a paid subscription just to run *File → Import XML → Save*.
 
 **XML2Pr** eliminates that roundtrip:
 
