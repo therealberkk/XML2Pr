@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-19191b?style=flat-square)](#hızlı-başlangıç)
 [![Rust](https://img.shields.io/badge/çekirdek-Rust-19191b?style=flat-square)](#mimari)
 [![Tauri](https://img.shields.io/badge/masaüstü-Tauri%202-19191b?style=flat-square)](#mimari)
-[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-19191b?style=flat-square)](LICENSE)
+[![Lisans: AGPL v3](https://img.shields.io/badge/lisans-AGPL--3.0-19191b?style=flat-square)](LICENSE)
 
 <br />
 
@@ -225,4 +225,4 @@ XML2Pr başlangıçta kendi kurgu iş akışımdaki sorunu çözmek için geliş
 
 ## Lisans
 
-[MIT](LICENSE)
+[GNU AGPL v3.0](LICENSE)

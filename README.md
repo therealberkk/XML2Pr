@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-19191b?style=flat-square)](#quick-start)
 [![Rust](https://img.shields.io/badge/core-Rust-19191b?style=flat-square)](#architecture)
 [![Tauri](https://img.shields.io/badge/desktop-Tauri%202-19191b?style=flat-square)](#architecture)
-[![License: MIT](https://img.shields.io/badge/license-MIT-19191b?style=flat-square)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-19191b?style=flat-square)](LICENSE)
 
 <br />
 
@@ -225,4 +225,4 @@ Especially helpful: edge cases from different NLEs, compatibility reports on Win
 
 ## License
 
-[MIT](LICENSE)
+[GNU AGPL v3.0](LICENSE)
