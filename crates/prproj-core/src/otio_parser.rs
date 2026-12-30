@@ -1,6 +1,7 @@
 use crate::error::{Error, Result};
 use crate::ir::*;
 use crate::path_map::{apply_path_mappings, decode_pathurl, PathMapping};
+use crate::srt_parser::map_label_color_name;
 use crate::time::{FrameRate, TICKS_PER_SECOND};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -357,8 +358,9 @@ impl<'a> OtioState<'a> {
                             .to_string();
                         let clip_enabled =
                             item.get("enabled").and_then(|b| b.as_bool()).unwrap_or(true);
-                        let (motion, opacity, opacity_keyframes) =
+                        let (motion, crop, blend_mode, flip_h, flip_v, opacity, opacity_keyframes) =
                             parse_resolve_video_effects(item, in_frame);
+                        let label_color_index = resolve_clip_label(item);
                         let markers = parse_otio_markers(item, clip_fps);
 
                         let head_transition_idx = pending_head_tr.take();
@@ -377,6 +379,7 @@ impl<'a> OtioState<'a> {
                             name: clip_name,
                             media_id: String::new(),
                             nested_sequence_id: Some(nested_seq_id),
+                            is_adjustment_layer: false,
                             frame_rate: clip_fps,
                             start_frame,
                             end_frame,
@@ -384,6 +387,11 @@ impl<'a> OtioState<'a> {
                             out_frame,
                             enabled: clip_enabled,
                             motion,
+                            crop,
+                            blend_mode,
+                            flip_horizontal: flip_h,
+                            flip_vertical: flip_v,
+                            label_color_index,
                             opacity,
                             opacity_keyframes,
                             speed: 1.0,
@@ -404,6 +412,62 @@ impl<'a> OtioState<'a> {
                         let start_frame = cursor;
                         let end_frame = cursor + tl_dur;
                         cursor = end_frame;
+
+                        let raw_name = item.get("name").and_then(|s| s.as_str()).unwrap_or("");
+                        let is_adj = raw_name.eq_ignore_ascii_case("Adjustment Clip")
+                            || item
+                                .get("effects")
+                                .and_then(|e| e.as_array())
+                                .map(|arr| {
+                                    arr.iter().any(|ef| {
+                                        ef.get("metadata")
+                                            .and_then(|m| m.get("Resolve_OTIO"))
+                                            .and_then(|rm| rm.get("Type"))
+                                            .and_then(|v| v.as_i64())
+                                            == Some(74)
+                                    })
+                                })
+                                .unwrap_or(false);
+
+                        if is_adj {
+                            let clip_enabled =
+                                item.get("enabled").and_then(|b| b.as_bool()).unwrap_or(true);
+                            let xml_id = self.next_clip_id("vadj");
+                            let head_transition_idx = pending_head_tr.take();
+                            if let Some(ti) = head_transition_idx
+                                && let Some(tr_mut) = transitions.get_mut(ti)
+                            {
+                                tr_mut.has_incoming_clip = true;
+                            }
+                            clips.push(VideoClipItemIr {
+                                xml_id,
+                                name: "Adjustment Layer".to_string(),
+                                media_id: String::new(),
+                                nested_sequence_id: None,
+                                is_adjustment_layer: true,
+                                frame_rate: clip_fps,
+                                start_frame,
+                                end_frame,
+                                in_frame: 0,
+                                out_frame: tl_dur,
+                                enabled: clip_enabled,
+                                motion: VideoMotionIr::default(),
+                                crop: VideoCropIr::default(),
+                                blend_mode: None,
+                                flip_horizontal: false,
+                                flip_vertical: false,
+                                label_color_index: resolve_clip_label(item),
+                                opacity: 100.0,
+                                opacity_keyframes: Vec::new(),
+                                speed: 1.0,
+                                reverse: false,
+                                time_remap_keyframes: Vec::new(),
+                                markers: parse_otio_markers(item, clip_fps),
+                                head_transition_idx,
+                                tail_transition_idx: None,
+                            });
+                            continue;
+                        }
 
                         let Some(mref) = extract_active_media_ref(item) else {
                             pending_head_tr = None;
@@ -486,8 +550,9 @@ impl<'a> OtioState<'a> {
                             );
                         }
 
-                        let (motion, opacity, opacity_keyframes) =
+                        let (motion, crop, blend_mode, flip_h, flip_v, opacity, opacity_keyframes) =
                             parse_resolve_video_effects(item, in_frame);
+                        let label_color_index = resolve_clip_label(item);
                         let markers = parse_otio_markers(item, clip_fps);
                         let clip_enabled =
                             item.get("enabled").and_then(|b| b.as_bool()).unwrap_or(true);
@@ -508,6 +573,7 @@ impl<'a> OtioState<'a> {
                             name: clip_name,
                             media_id,
                             nested_sequence_id: None,
+                            is_adjustment_layer: false,
                             frame_rate: clip_fps,
                             start_frame,
                             end_frame,
@@ -515,6 +581,11 @@ impl<'a> OtioState<'a> {
                             out_frame,
                             enabled: clip_enabled,
                             motion,
+                            crop,
+                            blend_mode,
+                            flip_horizontal: flip_h,
+                            flip_vertical: flip_v,
+                            label_color_index,
                             opacity,
                             opacity_keyframes,
                             speed,
@@ -825,6 +896,7 @@ impl<'a> OtioState<'a> {
             audio_sample_rate: 48_000,
             video_tracks,
             audio_tracks,
+            captions: Vec::new(),
             links,
             markers,
         }
@@ -860,11 +932,20 @@ impl<'a> OtioState<'a> {
                     reverse = ts < 0.0;
                 }
             } else if schema.starts_with("FreezeFrame.") {
-                self.warn_once(
-                    "otio-freeze",
-                    "UNSUPPORTED_FREEZE_FRAME",
-                    "OTIO FreezeFrame effect detected; imported at 100% speed.".to_string(),
-                );
+                let end_ticks =
+                    clip_fps.frames_to_ticks((*out_frame).max(*in_frame + 1) + 1_000_000);
+                remap_kfs = vec![
+                    TimeRemapKeyframe {
+                        clip_ticks: 0,
+                        source_secs: in_src_secs.max(0.0),
+                    },
+                    TimeRemapKeyframe {
+                        clip_ticks: end_ticks,
+                        source_secs: in_src_secs.max(0.0),
+                    },
+                ];
+                speed = 1.0;
+                reverse = false;
             } else if schema.starts_with("TimeEffect.") {
                 if let Some(rm) = eff.get("metadata").and_then(|m| m.get("Resolve_OTIO")) {
                     // Check for variable speed ramp Key Frames: [[clip_sec, src_sec, ...], ...]
@@ -926,6 +1007,7 @@ impl<'a> OtioState<'a> {
                             en,
                             "Transform"
                                 | "Composite"
+                                | "Cropping"
                                 | "Dynamic Zoom"
                                 | "Fairlight Clip Volume and Fades"
                                 | "Volume"
@@ -978,36 +1060,63 @@ fn invert_time_curve(pts: &[(f64, f64)], target_src_secs: f64) -> f64 {
     }
 }
 
-fn parse_resolve_kf_map(param: &Value, in_frame: i64) -> Vec<(i64, f64)> {
+fn resolve_clip_label(node: &Value) -> Option<u8> {
+    let rm = node.get("metadata")?.get("Resolve_OTIO")?;
+    let color = rm
+        .get("Clip Color")
+        .or_else(|| rm.get("Color"))
+        .and_then(|s| s.as_str())?;
+    map_label_color_name(color)
+}
+
+fn parse_resolve_kf_map(param: &Value, in_frame: i64) -> Vec<(i64, f64, bool)> {
     let Some(obj) = param.get("Key Frames").and_then(|k| k.as_object()) else {
         return Vec::new();
     };
-    let mut out: Vec<(i64, f64)> = obj
+    let mut out: Vec<(i64, f64, bool)> = obj
         .iter()
         .filter_map(|(k, v)| {
             let rel_f: i64 = k.parse().ok()?;
+            // Skip Resolve's sentinel negative keyframes far outside clip bounds (e.g. -107984)
+            if in_frame + rel_f < 0 {
+                return None;
+            }
             let val = v.get("Value")?.as_f64()?;
-            Some((in_frame + rel_f, val))
+            let ease = v.get("InBez").is_some() || v.get("OutBez").is_some();
+            Some((in_frame + rel_f, val, ease))
         })
         .collect();
-    out.sort_by_key(|(f, _)| *f);
+    out.sort_by_key(|(f, _, _)| *f);
     out
 }
 
+#[allow(clippy::type_complexity)]
 fn parse_resolve_video_effects(
     clip: &Value,
     in_frame: i64,
-) -> (VideoMotionIr, f64, Vec<ScalarKeyframe>) {
+) -> (
+    VideoMotionIr,
+    VideoCropIr,
+    Option<String>,
+    bool,
+    bool,
+    f64,
+    Vec<ScalarKeyframe>,
+) {
     let mut motion = VideoMotionIr::default();
+    let mut crop = VideoCropIr::default();
+    let mut blend_mode: Option<String> = None;
+    let mut flip_h = false;
+    let mut flip_v = false;
     let mut opacity = 100.0;
     let mut opacity_keyframes: Vec<ScalarKeyframe> = Vec::new();
 
     let Some(effects) = clip.get("effects").and_then(|e| e.as_array()) else {
-        return (motion, opacity, opacity_keyframes);
+        return (motion, crop, blend_mode, flip_h, flip_v, opacity, opacity_keyframes);
     };
 
-    let mut pan_kfs: Vec<(i64, f64)> = Vec::new();
-    let mut tilt_kfs: Vec<(i64, f64)> = Vec::new();
+    let mut pan_kfs: Vec<(i64, f64, bool)> = Vec::new();
+    let mut tilt_kfs: Vec<(i64, f64, bool)> = Vec::new();
 
     for eff in effects {
         let Some(rm) = eff.get("metadata").and_then(|m| m.get("Resolve_OTIO")) else {
@@ -1030,16 +1139,41 @@ fn parse_resolve_video_effects(
                     match pid {
                         "transformationZoomX" => {
                             if let Some(v) = pval {
-                                motion.scale = v * 100.0;
+                                if v < 0.0 {
+                                    flip_h = true;
+                                }
+                                motion.scale = v.abs() * 100.0;
                             }
                             if kfs.len() >= 2 {
                                 motion.scale_keyframes = kfs
                                     .into_iter()
-                                    .map(|(f, v)| ScalarKeyframe {
+                                    .map(|(f, v, ease)| ScalarKeyframe {
                                         frame: f,
-                                        value: v * 100.0,
+                                        value: v.abs() * 100.0,
+                                        ease,
                                     })
                                     .collect();
+                            }
+                        }
+                        "transformationZoomY" => {
+                            if let Some(v) = pval
+                                && v < 0.0
+                            {
+                                flip_v = true;
+                            }
+                        }
+                        "transformationFlipH" => {
+                            if p.get("Parameter Value").and_then(|v| v.as_bool()) == Some(true)
+                                || pval.map(|v| v > 0.5).unwrap_or(false)
+                            {
+                                flip_h = true;
+                            }
+                        }
+                        "transformationFlipV" => {
+                            if p.get("Parameter Value").and_then(|v| v.as_bool()) == Some(true)
+                                || pval.map(|v| v > 0.5).unwrap_or(false)
+                            {
+                                flip_v = true;
                             }
                         }
                         "transformationPan" => {
@@ -1056,7 +1190,7 @@ fn parse_resolve_video_effects(
                                 motion.center_y = -v;
                             }
                             if !kfs.is_empty() {
-                                tilt_kfs = kfs.into_iter().map(|(f, v)| (f, -v)).collect();
+                                tilt_kfs = kfs.into_iter().map(|(f, v, e)| (f, -v, e)).collect();
                             }
                         }
                         "transformationRotationAngle" => {
@@ -1066,9 +1200,10 @@ fn parse_resolve_video_effects(
                             if kfs.len() >= 2 {
                                 motion.rotation_keyframes = kfs
                                     .into_iter()
-                                    .map(|(f, v)| ScalarKeyframe {
+                                    .map(|(f, v, ease)| ScalarKeyframe {
                                         frame: f,
                                         value: -v,
+                                        ease,
                                     })
                                     .collect();
                             }
@@ -1077,22 +1212,50 @@ fn parse_resolve_video_effects(
                     }
                 }
             }
+            "Cropping" => {
+                for p in params {
+                    let pid = p.get("Parameter ID").and_then(|s| s.as_str()).unwrap_or("");
+                    let v = p
+                        .get("Parameter Value")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
+                    let pct = if v <= 1.0 { v * 100.0 } else { v }.clamp(0.0, 100.0);
+                    match pid {
+                        "cropLeft" => crop.left = pct,
+                        "cropRight" => crop.right = pct,
+                        "cropTop" => crop.top = pct,
+                        "cropBottom" => crop.bottom = pct,
+                        _ => {}
+                    }
+                }
+            }
             "Composite" => {
                 for p in params {
-                    if p.get("Parameter ID").and_then(|s| s.as_str()) == Some("opacity") {
-                        if let Some(v) = p.get("Parameter Value").and_then(|v| v.as_f64()) {
-                            opacity = v.clamp(0.0, 100.0);
+                    match p.get("Parameter ID").and_then(|s| s.as_str()).unwrap_or("") {
+                        "opacity" => {
+                            if let Some(v) = p.get("Parameter Value").and_then(|v| v.as_f64()) {
+                                opacity = v.clamp(0.0, 100.0);
+                            }
+                            let kfs = parse_resolve_kf_map(p, in_frame);
+                            if kfs.len() >= 2 {
+                                opacity_keyframes = kfs
+                                    .into_iter()
+                                    .map(|(f, v, ease)| ScalarKeyframe {
+                                        frame: f,
+                                        value: v.clamp(0.0, 100.0),
+                                        ease,
+                                    })
+                                    .collect();
+                            }
                         }
-                        let kfs = parse_resolve_kf_map(p, in_frame);
-                        if kfs.len() >= 2 {
-                            opacity_keyframes = kfs
-                                .into_iter()
-                                .map(|(f, v)| ScalarKeyframe {
-                                    frame: f,
-                                    value: v.clamp(0.0, 100.0),
-                                })
-                                .collect();
+                        "compositeMode" => {
+                            if let Some(m) = p.get("Parameter Value").and_then(|v| v.as_str())
+                                && !m.eq_ignore_ascii_case("normal")
+                            {
+                                blend_mode = Some(m.to_string());
+                            }
                         }
+                        _ => {}
                     }
                 }
             }
@@ -1102,18 +1265,22 @@ fn parse_resolve_video_effects(
 
     // Merge Pan & Tilt keyframes onto a unified frame axis when animated
     if pan_kfs.len() >= 2 || tilt_kfs.len() >= 2 {
-        let mut frames: BTreeMap<i64, (Option<f64>, Option<f64>)> = BTreeMap::new();
-        for (f, x) in &pan_kfs {
-            frames.entry(*f).or_insert((None, None)).0 = Some(*x);
+        let mut frames: BTreeMap<i64, (Option<f64>, Option<f64>, bool)> = BTreeMap::new();
+        for (f, x, ease) in &pan_kfs {
+            let entry = frames.entry(*f).or_insert((None, None, false));
+            entry.0 = Some(*x);
+            entry.2 |= *ease;
         }
-        for (f, y) in &tilt_kfs {
-            frames.entry(*f).or_insert((None, None)).1 = Some(*y);
+        for (f, y, ease) in &tilt_kfs {
+            let entry = frames.entry(*f).or_insert((None, None, false));
+            entry.1 = Some(*y);
+            entry.2 |= *ease;
         }
         let mut last_x = motion.center_x;
         let mut last_y = motion.center_y;
         motion.center_keyframes = frames
             .into_iter()
-            .map(|(f, (ox, oy))| {
+            .map(|(f, (ox, oy, ease))| {
                 if let Some(x) = ox {
                     last_x = x;
                 }
@@ -1124,12 +1291,13 @@ fn parse_resolve_video_effects(
                     frame: f,
                     x: last_x,
                     y: last_y,
+                    ease,
                 }
             })
             .collect();
     }
 
-    (motion, opacity, opacity_keyframes)
+    (motion, crop, blend_mode, flip_h, flip_v, opacity, opacity_keyframes)
 }
 
 fn parse_resolve_audio_effects(clip: &Value, in_frame: i64) -> (f64, Vec<ScalarKeyframe>) {
@@ -1163,9 +1331,10 @@ fn parse_resolve_audio_effects(clip: &Value, in_frame: i64) -> (f64, Vec<ScalarK
                 if !kfs.is_empty() {
                     level_keyframes = kfs
                         .into_iter()
-                        .map(|(f, db)| ScalarKeyframe {
+                        .map(|(f, db, ease)| ScalarKeyframe {
                             frame: f,
                             value: db_to_linear(db),
+                            ease,
                         })
                         .collect();
                 }

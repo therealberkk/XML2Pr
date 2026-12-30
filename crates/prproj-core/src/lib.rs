@@ -1,9 +1,11 @@
 pub mod error;
 pub mod fcp7_parser;
+pub mod fcpxml_parser;
 pub mod ir;
 pub mod otio_parser;
 pub mod path_map;
 pub mod prproj_writer;
+pub mod srt_parser;
 pub mod time;
 pub mod validator;
 
@@ -13,12 +15,16 @@ pub use path_map::PathMapping;
 pub use prproj_writer::{emit_prproj, EmitOptions, EmittedProject};
 
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConvertOptions {
     pub path_mappings: Vec<PathMapping>,
     pub project_version: u32,
+    /// Optional explicit `.srt` subtitle file to embed as a native Premiere Captions track.
+    /// When `None`, XML2Pr automatically checks for a sibling `<input_stem>.srt` file.
+    #[serde(default)]
+    pub srt_path: Option<PathBuf>,
 }
 
 impl Default for ConvertOptions {
@@ -26,21 +32,25 @@ impl Default for ConvertOptions {
         Self {
             path_mappings: Vec::new(),
             project_version: 46,
+            srt_path: None,
         }
     }
 }
 
-/// Auto-detects and parses either an FCP 7 XML (`.xml`) or OpenTimelineIO (`.otio`) timeline file.
+/// Auto-detects and parses FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or Final Cut Pro X XML (`.fcpxml`).
+/// Automatically attaches a sibling `<stem>.srt` subtitle file if present alongside the input timeline.
 pub fn parse_timeline_file(input_path: &Path, mappings: &[PathMapping]) -> Result<ProjectIr> {
     let raw = std::fs::read_to_string(input_path)?;
-    let is_otio = input_path
+    let ext = input_path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("otio"))
-        .unwrap_or(false)
-        || raw.trim_start().starts_with('{');
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let trimmed = raw.trim_start();
+    let is_otio = ext == "otio" || trimmed.starts_with('{');
+    let is_fcpxml = ext == "fcpxml" || trimmed.contains("<fcpxml");
 
-    if is_otio {
+    let mut ir = if is_otio {
         let mut ir = otio_parser::parse_otio_json(&raw, mappings)?;
         if ir.name == "OTIO Timeline"
             && let Some(stem) = input_path.file_stem().and_then(|s| s.to_str())
@@ -53,25 +63,52 @@ pub fn parse_timeline_file(input_path: &Path, mappings: &[PathMapping]) -> Resul
                 first_seq.name = stem.to_string();
             }
         }
-        Ok(ir)
+        ir
+    } else if is_fcpxml {
+        fcpxml_parser::parse_fcpxml(&raw, mappings)?
     } else {
-        fcp7_parser::parse_fcp7_xml(&raw, mappings)
+        fcp7_parser::parse_fcp7_xml(&raw, mappings)?
+    };
+
+    // Auto-discover sibling `.srt` subtitle file if present
+    let sibling_srt = input_path.with_extension("srt");
+    if sibling_srt.is_file()
+        && let Ok(srt_raw) = std::fs::read_to_string(&sibling_srt)
+    {
+        let cues = srt_parser::parse_srt(&srt_raw);
+        if !cues.is_empty()
+            && let Some(first_seq) = ir.sequences.first_mut()
+        {
+            first_seq.captions = cues;
+        }
     }
+
+    Ok(ir)
 }
 
-/// Parses a DaVinci Resolve FCP 7 XML (`.xml`) or OpenTimelineIO (`.otio`) file without writing output.
+/// Parses an FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or FCPXML (`.fcpxml`) file without writing output.
 pub fn inspect_xml_file(input_path: &Path, mappings: &[PathMapping]) -> Result<ConversionReport> {
     let ir = parse_timeline_file(input_path, mappings)?;
     Ok(summarize_ir(&ir, 0, 0))
 }
 
-/// Converts a DaVinci Resolve FCP 7 XML (`.xml`) or OpenTimelineIO (`.otio`) file into a validated `.prproj`.
+/// Converts an FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or FCPXML (`.fcpxml`) file into a validated `.prproj`.
 pub fn convert_file(
     input_path: &Path,
     output_path: &Path,
     options: &ConvertOptions,
 ) -> Result<ConversionReport> {
-    let ir = parse_timeline_file(input_path, &options.path_mappings)?;
+    let mut ir = parse_timeline_file(input_path, &options.path_mappings)?;
+
+    if let Some(ref srt_file) = options.srt_path {
+        let srt_raw = std::fs::read_to_string(srt_file)?;
+        let cues = srt_parser::parse_srt(&srt_raw);
+        if !cues.is_empty()
+            && let Some(first_seq) = ir.sequences.first_mut()
+        {
+            first_seq.captions = cues;
+        }
+    }
 
     let emit_opts = EmitOptions {
         project_version: options.project_version,
@@ -168,12 +205,25 @@ fn summarize_ir(
         })
         .collect();
 
+    let missing_media: Vec<String> = ir
+        .media
+        .iter()
+        .filter(|m| {
+            let p = m.file_path.trim();
+            !p.is_empty()
+                && (p.starts_with('/') || p.contains(":\\") || p.contains(":/"))
+                && !Path::new(p).exists()
+        })
+        .map(|m| m.file_path.clone())
+        .collect();
+
     ConversionReport {
         project_name: ir.name.clone(),
         media_count: ir.media.len(),
         bin_count: count_bins(&ir.bins),
         sequences,
         warnings: ir.warnings.clone(),
+        missing_media,
         output_bytes,
         validated_object_count,
     }
@@ -702,5 +752,143 @@ mod tests {
         let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit otio compound + ramp");
         assert!(emitted.xml.contains("<TimeRemapping ObjectID="));
         assert!(emitted.xml.contains("<Name>Compound Clip 1</Name>"));
+    }
+
+    #[test]
+    fn converts_crop_blend_flip_ease_freeze_label_adj_layer_and_srt_captions() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmeml version="5">
+  <sequence id="mega-seq">
+    <name>Mega v0.3</name>
+    <duration>200</duration>
+    <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+    <media>
+      <video>
+        <format><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></format>
+        <track>
+          <clipitem id="c1">
+            <name>a.mp4</name>
+            <duration>300</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>0</start><end>90</end><in>0</in><out>90</out>
+            <file id="fa">
+              <name>a.mp4</name>
+              <pathurl>file:///media/sample/a.mp4</pathurl>
+              <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+              <duration>300</duration>
+              <media><video><samplecharacteristics><width>1920</width><height>1080</height></samplecharacteristics></video></media>
+            </file>
+            <compositemode>screen</compositemode>
+            <labels><label2>Orange</label2></labels>
+            <filter><effect><effectid>basic</effectid>
+              <parameter><parameterid>scale</parameterid><value>100</value>
+                <keyframe><when>10</when><value>100</value><outbez><horiz>8</horiz><vert>0</vert></outbez></keyframe>
+                <keyframe><when>40</when><value>120</value><inbez><horiz>8</horiz><vert>3.14</vert></inbez></keyframe>
+              </parameter>
+            </effect></filter>
+            <filter><effect><effectid>crop</effectid>
+              <parameter><parameterid>left</parameterid><value>20</value></parameter>
+              <parameter><parameterid>top</parameterid><value>10</value></parameter>
+              <parameter><parameterid>right</parameterid><value>0</value></parameter>
+              <parameter><parameterid>bottom</parameterid><value>0</value></parameter>
+            </effect></filter>
+            <filter><effect><effectid>flop</effectid></effect></filter>
+          </clipitem>
+          <clipitem id="c2">
+            <name>a.mp4</name>
+            <duration>300</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>90</start><end>150</end><in>90</in><out>150</out>
+            <file id="fa"/>
+            <filter><effect><effectid>timeremap</effectid>
+              <parameter><parameterid>speed</parameterid><value>0</value></parameter>
+              <parameter><parameterid>variablespeed</parameterid><value>0</value></parameter>
+              <parameter><parameterid>graphdict</parameterid>
+                <keyframe><when>0</when><value>90</value></keyframe>
+                <keyframe><when>150</when><value>90</value></keyframe>
+              </parameter>
+            </effect></filter>
+          </clipitem>
+        </track>
+        <track>
+          <clipitem id="adj1">
+            <name>Adjustment Clip</name>
+            <duration>60</duration>
+            <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+            <start>30</start><end>90</end><in>0</in><out>60</out>
+            <file id="fadj"><name>Adjustment Clip</name><pathurl></pathurl></file>
+          </clipitem>
+        </track>
+      </video>
+      <audio><track/></audio>
+    </media>
+  </sequence>
+</xmeml>"#;
+
+        let mut ir = fcp7_parser::parse_fcp7_xml(xml, &[]).expect("parse mega xml");
+        ir.sequences[0].captions = srt_parser::parse_srt(
+            "1\n00:00:01,000 --> 00:00:03,500\nMerhaba dünya\n",
+        );
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit & validate mega");
+        assert!(emitted.xml.contains("<MatchName>AE.ADBE AECrop</MatchName>"));
+        assert!(emitted.xml.contains("<MatchName>AE.ADBE Horizontal Flip</MatchName>"));
+        assert!(emitted.xml.contains("<CurrentValue>22</CurrentValue>")); // Screen blend mode
+        assert!(emitted.xml.contains("5,0,0,0.33333333333333331,0,0.33333333333333331;")); // Easy Ease
+        assert!(emitted.xml.contains("<asl.clip.label.name>BE.Prefs.LabelColors.9</asl.clip.label.name>"));
+        assert!(emitted.xml.contains("<IsAdjustmentLayer>true</IsAdjustmentLayer>"));
+        assert!(emitted.xml.contains("<AdjustmentLayer>true</AdjustmentLayer>"));
+        assert!(emitted.xml.contains("<CaptionDataClipTrack"));
+        assert!(emitted.xml.contains("<CaptionDataClipTrackItem"));
+        assert!(emitted.xml.contains("<TimeRemapping ObjectID="));
+    }
+
+    #[test]
+    fn converts_fcpxml_with_compound_clip_and_effects() {
+        let fcpxml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="1001/24000s" width="1920" height="1080"/>
+    <asset id="r2" name="shot_a.mov" src="file:///media/sample/shot_a.mov" start="0s" duration="10s" hasVideo="1" hasAudio="1" audioChannels="2" audioRate="48000" format="r1"/>
+    <media id="r3" name="Compound Intro">
+      <sequence format="r1" duration="4s" tcStart="0s">
+        <spine>
+          <asset-clip name="shot_a.mov" ref="r2" offset="0s" start="1s" duration="4s"/>
+        </spine>
+      </sequence>
+    </media>
+  </resources>
+  <library>
+    <event name="Edit">
+      <project name="FCPXML Cut">
+        <sequence format="r1" duration="8s" tcStart="3600s" tcFormat="NDF">
+          <spine>
+            <ref-clip name="Compound Intro" ref="r3" offset="3600s" duration="4s"/>
+            <asset-clip name="shot_a.mov" ref="r2" offset="3604s" start="2s" duration="4s">
+              <adjust-transform scale="-1.2 1.2" position="10 -5" rotation="5"/>
+              <adjust-crop><trim-rect left="15" top="5" right="0" bottom="0"/></adjust-crop>
+              <adjust-blend mode="screen" amount="0.8"/>
+              <adjust-volume amount="-6dB"/>
+            </asset-clip>
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>"#;
+
+        let ir = fcpxml_parser::parse_fcpxml(fcpxml, &[]).expect("parse fcpxml");
+        assert_eq!(ir.sequences.len(), 2);
+        let main = &ir.sequences[0];
+        assert!(main.video_tracks[0].clips[0].nested_sequence_id.is_some());
+        let c2 = &main.video_tracks[0].clips[1];
+        assert!(c2.flip_horizontal);
+        assert!((c2.crop.left - 15.0).abs() < 1e-4);
+        assert_eq!(c2.blend_mode.as_deref(), Some("screen"));
+
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).expect("emit & validate fcpxml");
+        assert!(emitted.xml.contains("<Name>Compound Intro</Name>"));
+        assert!(emitted.xml.contains("<MatchName>AE.ADBE Horizontal Flip</MatchName>"));
+        assert!(emitted.xml.contains("<MatchName>AE.ADBE AECrop</MatchName>"));
     }
 }

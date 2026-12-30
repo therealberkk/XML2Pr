@@ -41,13 +41,14 @@ export interface Copy {
   unitBin: (n: number) => string;
   unitTransition: (n: number) => string;
   unitObject: (n: number) => string;
+  missingMediaHint: (n: number) => string;
 }
 
 export const COPY: Record<Lang, Copy> = {
   en: {
-    dropHeading: "Drop XML or OTIO",
+    dropHeading: "Drop XML, OTIO or FCPXML",
     dropSub: "single or multiple files · click to choose",
-    dropAria: "Drop or choose one or more XML or OTIO files",
+    dropAria: "Drop or choose one or more XML, OTIO, or FCPXML files",
     settingsAria: "Settings",
     settingsTitle: "Settings",
     languageLabel: "Language",
@@ -69,10 +70,10 @@ export const COPY: Record<Lang, Copy> = {
     convertingBtn: "Creating…",
     newFileBtn: "New file",
     revealBtn: "Show in Folder",
-    openDialogTitle: "Choose XML or OTIO files",
+    openDialogTitle: "Choose XML, OTIO or FCPXML files",
     openFolderTitle: "Choose output folder",
     saveDialogTitle: "Save .prproj",
-    invalidDropError: "Drop FCP 7 XML (.xml) or OpenTimelineIO (.otio) files.",
+    invalidDropError: "Drop FCP 7 XML (.xml), OpenTimelineIO (.otio), or FCPXML (.fcpxml) files.",
     timelineAria: "Timeline preview",
     sequencesAria: "Sequences",
     batchAddMore: "Add",
@@ -86,11 +87,15 @@ export const COPY: Record<Lang, Copy> = {
     unitBin: (n) => (n === 1 ? "1 bin" : `${n} bins`),
     unitTransition: (n) => (n === 1 ? "1 transition" : `${n} transitions`),
     unitObject: (n) => `${n} objects`,
+    missingMediaHint: (n) =>
+      n === 1
+        ? "1 media file not found on this disk (check path remapping in Settings if needed)."
+        : `${n} media files not found on this disk (check path remapping in Settings if needed).`,
   },
   tr: {
-    dropHeading: "XML veya OTIO bırak",
+    dropHeading: "XML, OTIO veya FCPXML bırak",
     dropSub: "tek veya çoklu dosya · seçmek için tıkla",
-    dropAria: "Bir veya birden fazla XML ya da OTIO dosyası seç veya sürükle",
+    dropAria: "Bir veya birden fazla XML, OTIO ya da FCPXML dosyası seç veya sürükle",
     settingsAria: "Ayarlar",
     settingsTitle: "Ayarlar",
     languageLabel: "Dil",
@@ -112,10 +117,10 @@ export const COPY: Record<Lang, Copy> = {
     convertingBtn: "Oluşturuluyor…",
     newFileBtn: "Yeni dosya",
     revealBtn: "Klasörde Göster",
-    openDialogTitle: "XML veya OTIO Dosyası Seç",
+    openDialogTitle: "XML, OTIO veya FCPXML Seç",
     openFolderTitle: "Çıkış klasörü seç",
     saveDialogTitle: ".prproj Kaydet",
-    invalidDropError: "FCP 7 XML (.xml) veya OpenTimelineIO (.otio) dosyası bırakın.",
+    invalidDropError: "FCP 7 XML (.xml), OpenTimelineIO (.otio) veya FCPXML (.fcpxml) dosyası bırakın.",
     timelineAria: "Zaman çizelgesi önizlemesi",
     sequencesAria: "Sekanslar",
     batchAddMore: "Ekle",
@@ -129,6 +134,8 @@ export const COPY: Record<Lang, Copy> = {
     unitBin: (n) => `${n} bin`,
     unitTransition: (n) => `${n} geçiş`,
     unitObject: (n) => `${n} nesne`,
+    missingMediaHint: (n) =>
+      `${n} medya dosyası bu diskte bulunamadı (gerekirse Ayarlar'dan medya yolu eşleme ekleyin).`,
   },
 };
 

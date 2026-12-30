@@ -48,8 +48,17 @@ pub struct SequenceIr {
     pub audio_sample_rate: u32,
     pub video_tracks: Vec<VideoTrackIr>,
     pub audio_tracks: Vec<AudioTrackIr>,
+    #[serde(default)]
+    pub captions: Vec<CaptionCueIr>,
     pub links: Vec<LinkGroupIr>,
     pub markers: Vec<MarkerIr>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaptionCueIr {
+    pub start_secs: f64,
+    pub end_secs: f64,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +85,9 @@ pub struct ScalarKeyframe {
     /// Keyframe time in source clip frames (`<when>` from FCP 7 XML).
     pub frame: i64,
     pub value: f64,
+    /// True when keyframe uses Bezier / Easy Ease interpolation (`<inbez>`/`<outbez>`).
+    #[serde(default)]
+    pub ease: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +97,27 @@ pub struct PointKeyframe {
     /// Normalized offset from frame center (0.0 = center -> Premiere 0.5).
     pub x: f64,
     pub y: f64,
+    /// True when keyframe uses Bezier / Easy Ease interpolation.
+    #[serde(default)]
+    pub ease: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VideoCropIr {
+    /// Crop percentages in 0.0..100.0 (Premiere `AE.ADBE AECrop`).
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl VideoCropIr {
+    pub fn is_default(&self) -> bool {
+        self.left.abs() < 1e-4
+            && self.top.abs() < 1e-4
+            && self.right.abs() < 1e-4
+            && self.bottom.abs() < 1e-4
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +136,9 @@ pub struct VideoClipItemIr {
     /// If `Some`, this clip references a nested `SequenceIr` by `SequenceIr::id` instead of a media file.
     #[serde(default)]
     pub nested_sequence_id: Option<String>,
+    /// True when this item is a synthetic Premiere Adjustment Layer (from Resolve Adjustment Clip).
+    #[serde(default)]
+    pub is_adjustment_layer: bool,
     pub frame_rate: FrameRate,
     /// Timeline start frame (in sequence frame rate).
     pub start_frame: i64,
@@ -114,13 +150,25 @@ pub struct VideoClipItemIr {
     pub out_frame: i64,
     pub enabled: bool,
     pub motion: VideoMotionIr,
+    #[serde(default)]
+    pub crop: VideoCropIr,
+    /// Composite/blend mode name (e.g. `"normal"`, `"screen"`, `"multiply"`, `"overlay"`, `"add"`).
+    #[serde(default)]
+    pub blend_mode: Option<String>,
+    #[serde(default)]
+    pub flip_horizontal: bool,
+    #[serde(default)]
+    pub flip_vertical: bool,
+    /// Optional Premiere label color index (`0..=15` -> `BE.Prefs.LabelColors.N`).
+    #[serde(default)]
+    pub label_color_index: Option<u8>,
     pub opacity: f64,
     #[serde(default)]
     pub opacity_keyframes: Vec<ScalarKeyframe>,
     /// Playback speed ratio (1.0 = 100%, 0.5 = 50%, 2.0 = 200%).
     pub speed: f64,
     pub reverse: bool,
-    /// Variable speed ramp keyframes (Premiere Time Remapping).
+    /// Variable speed ramp or freeze-frame keyframes (Premiere Time Remapping).
     #[serde(default)]
     pub time_remap_keyframes: Vec<TimeRemapKeyframe>,
     pub markers: Vec<MarkerIr>,
@@ -283,6 +331,8 @@ pub struct ConversionReport {
     pub bin_count: usize,
     pub sequences: Vec<SequenceSummary>,
     pub warnings: Vec<ConversionWarning>,
+    #[serde(default)]
+    pub missing_media: Vec<String>,
     pub output_bytes: usize,
     pub validated_object_count: usize,
 }

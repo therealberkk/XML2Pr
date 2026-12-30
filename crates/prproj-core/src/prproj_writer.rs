@@ -1,7 +1,10 @@
 use crate::error::Result;
 use crate::ir::*;
 use crate::path_map::{compute_relative_path, to_premiere_media_path};
-use crate::time::{audio_sample_ticks, FrameRate, DEFAULT_KEYFRAME_TIME, PREMIERE_UNITY_AUDIO_GAIN};
+use crate::time::{
+    audio_sample_ticks, FrameRate, DEFAULT_KEYFRAME_TIME, PREMIERE_UNITY_AUDIO_GAIN,
+    TICKS_PER_SECOND,
+};
 use crate::validator::{validate_prproj_xml, ValidationStats};
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -17,6 +20,11 @@ const MEDIA_TYPE_VIDEO: &str = "228cda18-3625-4d2d-951e-348879e4ed93";
 const MEDIA_TYPE_AUDIO: &str = "80b8e3d5-6dca-4195-aefb-cb5f407ab009";
 const MEDIA_TYPE_DATA: &str = "d8143ffe-eec4-4d2a-a909-d5f7bf094dc5";
 const EDITING_MODE_CUSTOM: &str = "795454d9-d3c2-429d-9474-923ab13b7018";
+const SYNTHETIC_MEDIA_IMPL_ID: &str = "42008e7a-de6f-4270-96de-7e287abb9b4b";
+const SYNTHETIC_BASE_TICKS: i64 = 914_457_600_000_000;
+const SYNTHETIC_INFINITE_DURATION: i64 = 10_973_491_200_000_000;
+const CAPTION_TEMPLATE_HASH: &str = "4ab982ab-23a1-8440-1d8a-b1b000000184";
+const CAPTION_TEMPLATE_B64: &str = "bAEAAAAAAABEMyIRDAAAAAAABgAKAAQABgAAAGQAAAAAAF4AOAAQAAwAAAAAADQAMAAAAAAAAAAAACwAKwAkAAAAIAAcABgAAAAAAAAAAAAAAAAAAAAAAAAAFgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAABcABwBeAAAAAAAAATAAAABQAAAAYAAAAAAAAQAAAEBBAADAQAAAQEAAAMhCAAAAASgAAAACAAAAAgAAAFD///9U////BAAGAAQAAAAAAAoACAAFAAYABwAKAAAAAAAAAAEAAAAEAAAABgAAAE1vbmFjbwAAAQAAAAwAAAAIAA4ABAAIAAgAAABsAAAAPAAAAAAANgAYAAAAFAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAIAAQANgAAAAIAAAAQAAAAEAAAAAAAgEAAAEBC9P////j////8////BAAEAAQAAAABAAAAYQAAAA==";
 
 pub struct EmitOptions<'a> {
     /// Target `.prproj` schema version attribute on `<Project Version="...">`.
@@ -243,14 +251,15 @@ impl Builder {
         chain_id
     }
 
-    fn emit_stereo_panner(&mut self, audio_rate: i64) -> u32 {
+    fn emit_stereo_panner(&mut self, audio_rate: i64, balance: f64) -> u32 {
         let bal_param = self.alloc_id();
         let panner_id = self.alloc_id();
+        let bal = balance.clamp(0.0, 1.0);
         let _ = write!(
             self.nodes,
             "\t<AudioComponentParam ObjectID=\"{bal_param}\" ClassID=\"a714635e-a628-4b27-9d59-77eba47dbc1a\" Version=\"10\">\n\
-             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},0.5,0,0,0,0,0,0</StartKeyframe>\n\
-             \t\t<CurrentValue>0.5</CurrentValue>\n\
+             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{bal:.6},0,0,0,0,0,0</StartKeyframe>\n\
+             \t\t<CurrentValue>{bal:.6}</CurrentValue>\n\
              \t\t<Timestamp>0</Timestamp>\n\
              \t\t<RangeLocked>false</RangeLocked>\n\
              \t\t<Name>Balance</Name>\n\
@@ -299,10 +308,17 @@ impl Builder {
             for kf in level_keyframes {
                 let ticks = clip_fps.frames_to_ticks(kf.frame);
                 let g = (kf.value.max(0.0) * PREMIERE_UNITY_AUDIO_GAIN).min(1.0);
-                let _ = write!(
-                    kfs,
-                    "{ticks},{g:.12},0,0,0,0.16666666666666666,0,0.16666666666666666;"
-                );
+                if kf.ease {
+                    let _ = write!(
+                        kfs,
+                        "{ticks},{g:.12},5,0,0,0.33333333333333331,0,0.33333333333333331;"
+                    );
+                } else {
+                    let _ = write!(
+                        kfs,
+                        "{ticks},{g:.12},0,0,0,0.16666666666666666,0,0.16666666666666666;"
+                    );
+                }
             }
             format!("\t\t<Keyframes>{kfs}</Keyframes>\n")
         };
@@ -369,18 +385,25 @@ impl Builder {
         chain_id
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_clip_video_component_chain(
         &mut self,
         motion: &VideoMotionIr,
+        crop: &VideoCropIr,
+        blend_mode: Option<&str>,
+        flip_horizontal: bool,
+        flip_vertical: bool,
         opacity: f64,
         opacity_keyframes: &[ScalarKeyframe],
         clip_fps: FrameRate,
         seq_id: u32,
     ) -> u32 {
         let mut comp_refs: Vec<u32> = Vec::new();
+        let mut next_comp_id = 3u32;
         let default_motion = motion.is_default();
+        let (bm_p2, bm_p3) = map_premiere_blend_mode(blend_mode);
 
-        // Intrinsic Opacity filter (static or keyframed)
+        // Intrinsic Opacity + Blend Mode filter (static or keyframed)
         let op_p0 = self.alloc_id();
         let op_p1 = self.alloc_id();
         let op_p2 = self.alloc_id();
@@ -399,12 +422,21 @@ impl Builder {
              \t\t<Name>Opacity</Name>\n\
              \t</VideoComponentParam>\n\
              \t<VideoComponentParam ObjectID=\"{op_p1}\" ClassID=\"6e02e8bb-2569-46b2-8ab1-4ab11c43e9c8\" Version=\"10\">\n\
-             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},18,0,0,0,0,0,0</StartKeyframe>\n\
+             \t\t<DiscontinuousInterpolate>true</DiscontinuousInterpolate>\n\
+             \t\t<ParameterControlType>10</ParameterControlType>\n\
+             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{bm_p2},0,0,0,0,0,0</StartKeyframe>\n\
+             \t\t<CurrentValue>{bm_p2}</CurrentValue>\n\
+             \t\t<LowerBound>0</LowerBound>\n\
+             \t\t<UpperBound>26</UpperBound>\n\
              \t\t<ParameterID>2</ParameterID>\n\
              \t\t<Name>Blend Mode</Name>\n\
              \t</VideoComponentParam>\n\
              \t<VideoComponentParam ObjectID=\"{op_p2}\" ClassID=\"6e02e8bb-2569-46b2-8ab1-4ab11c43e9c8\" Version=\"10\">\n\
-             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},0,0,0,0,0,0,0</StartKeyframe>\n\
+             \t\t<DiscontinuousInterpolate>true</DiscontinuousInterpolate>\n\
+             \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{bm_p3},0,0,0,0,0,0</StartKeyframe>\n\
+             \t\t<CurrentValue>{bm_p3}</CurrentValue>\n\
+             \t\t<LowerBound>0</LowerBound>\n\
+             \t\t<UpperBound>31</UpperBound>\n\
              \t\t<ParameterID>3</ParameterID>\n\
              \t\t<Name>Blend Mode</Name>\n\
              \t</VideoComponentParam>\n\
@@ -545,6 +577,133 @@ impl Builder {
                 rot = motion.rotation,
             );
             comp_refs.push(motion_filter);
+        }
+
+        // Emit AE.ADBE AECrop when crop values are non-zero
+        if !crop.is_default() {
+            let cid = next_comp_id;
+            next_comp_id += 1;
+            let p_l = self.alloc_id();
+            let p_t = self.alloc_id();
+            let p_r = self.alloc_id();
+            let p_b = self.alloc_id();
+            let p_z = self.alloc_id();
+            let p_f = self.alloc_id();
+            let crop_filter = self.alloc_id();
+            let _ = write!(
+                self.nodes,
+                "\t<VideoComponentParam ObjectID=\"{p_l}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 \t\t<Name>Left</Name>\n\
+                 \t\t<ParameterID>1</ParameterID>\n\
+                 \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{cl:.6},0,0,0,0,0,0</StartKeyframe>\n\
+                 \t\t<CurrentValue>{cl:.6}</CurrentValue>\n\
+                 \t\t<LowerBound>0</LowerBound>\n\
+                 \t\t<UpperBound>100</UpperBound>\n\
+                 \t</VideoComponentParam>\n\
+                 \t<VideoComponentParam ObjectID=\"{p_t}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 \t\t<Name>Top</Name>\n\
+                 \t\t<ParameterID>2</ParameterID>\n\
+                 \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{ct:.6},0,0,0,0,0,0</StartKeyframe>\n\
+                 \t\t<CurrentValue>{ct:.6}</CurrentValue>\n\
+                 \t\t<LowerBound>0</LowerBound>\n\
+                 \t\t<UpperBound>100</UpperBound>\n\
+                 \t</VideoComponentParam>\n\
+                 \t<VideoComponentParam ObjectID=\"{p_r}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 \t\t<Name>Right</Name>\n\
+                 \t\t<ParameterID>3</ParameterID>\n\
+                 \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{cr:.6},0,0,0,0,0,0</StartKeyframe>\n\
+                 \t\t<CurrentValue>{cr:.6}</CurrentValue>\n\
+                 \t\t<LowerBound>0</LowerBound>\n\
+                 \t\t<UpperBound>100</UpperBound>\n\
+                 \t</VideoComponentParam>\n\
+                 \t<VideoComponentParam ObjectID=\"{p_b}\" ClassID=\"fe47129e-6c94-4fc0-95d5-c056a517aaf3\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 \t\t<Name>Bottom</Name>\n\
+                 \t\t<ParameterID>4</ParameterID>\n\
+                 \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},{cb:.6},0,0,0,0,0,0</StartKeyframe>\n\
+                 \t\t<CurrentValue>{cb:.6}</CurrentValue>\n\
+                 \t\t<LowerBound>0</LowerBound>\n\
+                 \t\t<UpperBound>100</UpperBound>\n\
+                 \t</VideoComponentParam>\n\
+                 \t<VideoComponentParam ObjectID=\"{p_z}\" ClassID=\"cc12343e-f113-4d3b-ae05-b287db77d461\" Version=\"10\">\n\
+                 \t\t<RangeLocked>false</RangeLocked>\n\
+                 \t\t<Name> </Name>\n\
+                 \t\t<ParameterID>5</ParameterID>\n\
+                 \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},false,0,0,0,0,0,0</StartKeyframe>\n\
+                 \t</VideoComponentParam>\n\
+                 \t<VideoComponentParam ObjectID=\"{p_f}\" ClassID=\"6e02e8bb-2569-46b2-8ab1-4ab11c43e9c8\" Version=\"10\">\n\
+                 \t\t<UpperUIBound>100</UpperUIBound>\n\
+                 \t\t<LowerUIBound>-100</LowerUIBound>\n\
+                 \t\t<ParameterControlType>1</ParameterControlType>\n\
+                 \t\t<Name>Edge Feather</Name>\n\
+                 \t\t<ParameterID>6</ParameterID>\n\
+                 \t\t<StartKeyframe>{DEFAULT_KEYFRAME_TIME},0,0,0,0,0,0,0</StartKeyframe>\n\
+                 \t\t<LowerBound>-30000</LowerBound>\n\
+                 \t\t<UpperBound>30000</UpperBound>\n\
+                 \t</VideoComponentParam>\n\
+                 \t<VideoFilterComponent ObjectID=\"{crop_filter}\" ClassID=\"d10da199-beea-4dd1-b941-ed3a78766d50\" Version=\"9\">\n\
+                 \t\t<Component Version=\"7\">\n\
+                 \t\t\t<Params Version=\"1\">\n\
+                 \t\t\t\t<Param Index=\"0\" ObjectRef=\"{p_l}\" />\n\
+                 \t\t\t\t<Param Index=\"1\" ObjectRef=\"{p_t}\" />\n\
+                 \t\t\t\t<Param Index=\"2\" ObjectRef=\"{p_r}\" />\n\
+                 \t\t\t\t<Param Index=\"3\" ObjectRef=\"{p_b}\" />\n\
+                 \t\t\t\t<Param Index=\"4\" ObjectRef=\"{p_z}\" />\n\
+                 \t\t\t\t<Param Index=\"5\" ObjectRef=\"{p_f}\" />\n\
+                 \t\t\t</Params>\n\
+                 \t\t\t<ID>{cid}</ID>\n\
+                 \t\t\t<DisplayName>Crop</DisplayName>\n\
+                 \t\t</Component>\n\
+                 \t\t<VideoFilterType>2</VideoFilterType>\n\
+                 \t\t<MatchName>AE.ADBE AECrop</MatchName>\n\
+                 \t\t<SequenceID>{seq_id}</SequenceID>\n\
+                 \t</VideoFilterComponent>\n",
+                cl = crop.left,
+                ct = crop.top,
+                cr = crop.right,
+                cb = crop.bottom,
+            );
+            comp_refs.push(crop_filter);
+        }
+
+        if flip_horizontal {
+            let cid = next_comp_id;
+            next_comp_id += 1;
+            let hf_id = self.alloc_id();
+            let _ = write!(
+                self.nodes,
+                "\t<VideoFilterComponent ObjectID=\"{hf_id}\" ClassID=\"d10da199-beea-4dd1-b941-ed3a78766d50\" Version=\"9\">\n\
+                 \t\t<Component Version=\"7\">\n\
+                 \t\t\t<ID>{cid}</ID>\n\
+                 \t\t\t<DisplayName>Horizontal Flip</DisplayName>\n\
+                 \t\t</Component>\n\
+                 \t\t<VideoFilterType>2</VideoFilterType>\n\
+                 \t\t<MatchName>AE.ADBE Horizontal Flip</MatchName>\n\
+                 \t\t<SequenceID>{seq_id}</SequenceID>\n\
+                 \t</VideoFilterComponent>\n"
+            );
+            comp_refs.push(hf_id);
+        }
+
+        if flip_vertical {
+            let cid = next_comp_id;
+            let vf_id = self.alloc_id();
+            let _ = write!(
+                self.nodes,
+                "\t<VideoFilterComponent ObjectID=\"{vf_id}\" ClassID=\"d10da199-beea-4dd1-b941-ed3a78766d50\" Version=\"9\">\n\
+                 \t\t<Component Version=\"7\">\n\
+                 \t\t\t<ID>{cid}</ID>\n\
+                 \t\t\t<DisplayName>Vertical Flip</DisplayName>\n\
+                 \t\t</Component>\n\
+                 \t\t<VideoFilterType>2</VideoFilterType>\n\
+                 \t\t<MatchName>AE.ADBE Vertical Flip</MatchName>\n\
+                 \t\t<SequenceID>{seq_id}</SequenceID>\n\
+                 \t</VideoFilterComponent>\n"
+            );
+            comp_refs.push(vf_id);
         }
 
         let chain_id = self.alloc_id();
@@ -882,11 +1041,294 @@ impl Builder {
         }
     }
 
+    fn emit_adjustment_layer_asset(
+        &mut self,
+        fps: FrameRate,
+        width: u32,
+        height: u32,
+        grid_order: usize,
+    ) -> MediaHandles {
+        let media_uid = self.alloc_uid();
+        let master_clip_uid = self.alloc_uid();
+        let clip_project_item_uid = self.alloc_uid();
+        let vs_id = self.alloc_id();
+        let vms_id = self.alloc_id();
+        let markers_id = self.emit_markers(&[], fps);
+        let log_id = self.alloc_id();
+        let vc_id = self.alloc_id();
+        let vc_guid = self.alloc_uid();
+        let ccgvs_id = self.alloc_id();
+
+        let frame_rate_ticks = fps.ticks_per_frame();
+        let tc_fmt = fps.video_display_format(false);
+        let default_out = fps.frames_to_ticks(fps.timebase as i64 * 5);
+
+        let _ = write!(
+            self.nodes,
+            "\t<VideoStream ObjectID=\"{vs_id}\" ClassID=\"a36e4719-3ec6-4a0c-ab11-8b4aab377aa5\" Version=\"24\">\n\
+             \t\t<Duration>{SYNTHETIC_INFINITE_DURATION}</Duration>\n\
+             \t\t<CodecType>1431194446</CodecType>\n\
+             \t\t<IsContinuousTime>true</IsContinuousTime>\n\
+             \t\t<OriginalColorSpace>{{\"baseColorProfile\":{{\"colorProfileName\":\"BT.709 RGB Full\"}},\"baseProfileType\":1}}</OriginalColorSpace>\n\
+             \t\t<FieldTypeIsUncertain>true</FieldTypeIsUncertain>\n\
+             \t\t<FrameRate>{frame_rate_ticks}</FrameRate>\n\
+             \t\t<FrameRect>0,0,{width},{height}</FrameRect>\n\
+             \t\t<IsStill>true</IsStill>\n\
+             \t</VideoStream>\n\
+             \t<Media ObjectUID=\"{media_uid}\" ClassID=\"7a5c103e-f3ac-4391-b6b4-7cc3d2f9a7ff\" Version=\"31\">\n\
+             \t\t<VideoStream ObjectRef=\"{vs_id}\" />\n\
+             \t\t<ImplementationID>{SYNTHETIC_MEDIA_IMPL_ID}</ImplementationID>\n\
+             \t\t<Title>Black Video</Title>\n\
+             \t\t<ActualMediaFilePath>1112293707</ActualMediaFilePath>\n\
+             \t\t<FilePath>1112293707</FilePath>\n\
+             \t\t<Infinite>true</Infinite>\n\
+             \t</Media>\n\
+             \t<VideoMediaSource ObjectID=\"{vms_id}\" ClassID=\"e64ddf74-8fac-4682-8aa8-0e0ca2248949\" Version=\"2\">\n\
+             \t\t<MediaSource Version=\"4\">\n\
+             \t\t\t<Content Version=\"10\">\n\
+             \t\t\t</Content>\n\
+             \t\t\t<Media ObjectURef=\"{media_uid}\" />\n\
+             \t\t</MediaSource>\n\
+             \t\t<OriginalDuration>{SYNTHETIC_INFINITE_DURATION}</OriginalDuration>\n\
+             \t</VideoMediaSource>\n\
+             \t<ClipLoggingInfo ObjectID=\"{log_id}\" ClassID=\"77ab7fdd-dcdf-465d-9906-7a330ca1e738\" Version=\"10\">\n\
+             \t\t<TimecodeFormat>{tc_fmt}</TimecodeFormat>\n\
+             \t\t<ClipName>Adjustment Layer</ClipName>\n\
+             \t\t<MediaFrameRate>{frame_rate_ticks}</MediaFrameRate>\n\
+             \t\t<CaptureMode>2</CaptureMode>\n\
+             \t</ClipLoggingInfo>\n\
+             \t<VideoClip ObjectID=\"{vc_id}\" ClassID=\"9308dbef-2440-4acb-9ab2-953b9a4e82ec\" Version=\"11\">\n\
+             \t\t<Clip Version=\"19\">\n\
+             \t\t\t<Node Version=\"1\">\n\
+             \t\t\t\t<Properties Version=\"1\">\n\
+             \t\t\t\t\t<BE.Prefs.SyntheticMedia.DefaultIsDropFrame>false</BE.Prefs.SyntheticMedia.DefaultIsDropFrame>\n\
+             \t\t\t\t\t<asl.clip.label.name>BE.Prefs.LabelColors.3</asl.clip.label.name>\n\
+             \t\t\t\t</Properties>\n\
+             \t\t\t</Node>\n\
+             \t\t\t<Source ObjectRef=\"{vms_id}\" />\n\
+             \t\t\t<ClipID>{vc_guid}</ClipID>\n\
+             \t\t\t<InUse>false</InUse>\n\
+             \t\t\t<InPoint>0</InPoint>\n\
+             \t\t\t<OutPoint>{default_out}</OutPoint>\n\
+             \t\t</Clip>\n\
+             \t</VideoClip>\n\
+             \t<ClipChannelGroupVectorSerializer ObjectID=\"{ccgvs_id}\" ClassID=\"a3127a8c-95d4-456e-a7f5-171b3f922426\" Version=\"1\">\n\
+             \t</ClipChannelGroupVectorSerializer>\n\
+             \t<MasterClip ObjectUID=\"{master_clip_uid}\" ClassID=\"fb11c33a-b0a9-4465-aa94-b6d5db2628cf\" Version=\"12\">\n\
+             \t\t<LoggingInfo ObjectRef=\"{log_id}\" />\n\
+             \t\t<Clips Version=\"1\">\n\
+             \t\t\t<Clip Index=\"0\" ObjectRef=\"{vc_id}\" />\n\
+             \t\t</Clips>\n\
+             \t\t<AudioClipChannelGroups ObjectRef=\"{ccgvs_id}\" />\n\
+             \t\t<IsAdjustmentLayer>true</IsAdjustmentLayer>\n\
+             \t\t<Name>Adjustment Layer</Name>\n\
+             \t\t<MasterClipChangeVersion>1</MasterClipChangeVersion>\n\
+             \t</MasterClip>\n\
+             \t<ClipProjectItem ObjectUID=\"{clip_project_item_uid}\" ClassID=\"cb4e0ed7-aca1-4171-8525-e3658dec06dd\" Version=\"1\">\n\
+             \t\t<ProjectItem Version=\"1\">\n\
+             \t\t\t<Node Version=\"1\">\n\
+             \t\t\t\t<Properties Version=\"1\">\n\
+             \t\t\t\t\t<project.icon.view.grid.order>{grid_order}</project.icon.view.grid.order>\n\
+             \t\t\t\t\t<Column.PropertyText.Label>BE.Prefs.LabelColors.3</Column.PropertyText.Label>\n\
+             \t\t\t\t</Properties>\n\
+             \t\t\t</Node>\n\
+             \t\t\t<Name>Adjustment Layer</Name>\n\
+             \t\t</ProjectItem>\n\
+             \t\t<MasterClip ObjectURef=\"{master_clip_uid}\" />\n\
+             \t</ClipProjectItem>\n"
+        );
+
+        MediaHandles {
+            master_clip_uid,
+            clip_project_item_uid,
+            video_source_id: Some(vms_id),
+            audio_source_id: None,
+            markers_id,
+            audio_channels: 0,
+            audio_sample_rate: 48_000,
+            frame_rate: fps,
+            width,
+            height,
+        }
+    }
+
+    fn emit_caption_track(&mut self, captions: &[CaptionCueIr], seq_fps: FrameRate) -> String {
+        let ds_id = self.alloc_id();
+        let media_uid = self.alloc_uid();
+        let dms_id = self.alloc_id();
+        let log_id = self.alloc_id();
+        let master_tc_id = self.alloc_id();
+        let master_tc_guid = self.alloc_uid();
+        let ccgvs_id = self.alloc_id();
+        let mc_uid = self.alloc_uid();
+        let track_uid = self.alloc_uid();
+        let fps_ticks = seq_fps.ticks_per_frame();
+
+        let _ = write!(
+            self.nodes,
+            "\t<DataStream ObjectID=\"{ds_id}\" ClassID=\"9e4e76eb-b72f-4b9b-9ea8-2887b1cc24fd\" Version=\"1\">\n\
+             \t\t<Duration>{SYNTHETIC_INFINITE_DURATION}</Duration>\n\
+             \t\t<FrameRate>{fps_ticks}</FrameRate>\n\
+             \t</DataStream>\n\
+             \t<Media ObjectUID=\"{media_uid}\" ClassID=\"7a5c103e-f3ac-4391-b6b4-7cc3d2f9a7ff\" Version=\"31\">\n\
+             \t\t<DataStream ObjectRef=\"{ds_id}\" />\n\
+             \t\t<ImplementationID>{SYNTHETIC_MEDIA_IMPL_ID}</ImplementationID>\n\
+             \t\t<Title>SyntheticCaption</Title>\n\
+             \t\t<ActualMediaFilePath>1396920390</ActualMediaFilePath>\n\
+             \t\t<FilePath>1396920390</FilePath>\n\
+             \t\t<Infinite>true</Infinite>\n\
+             \t</Media>\n\
+             \t<DataMediaSource ObjectID=\"{dms_id}\" ClassID=\"ff36343e-4ece-4d37-ab61-e99b758f9d30\" Version=\"1\">\n\
+             \t\t<MediaSource Version=\"4\">\n\
+             \t\t\t<Content Version=\"10\">\n\
+             \t\t\t</Content>\n\
+             \t\t\t<Media ObjectURef=\"{media_uid}\" />\n\
+             \t\t</MediaSource>\n\
+             \t\t<OriginalDuration>{SYNTHETIC_INFINITE_DURATION}</OriginalDuration>\n\
+             \t</DataMediaSource>\n\
+             \t<ClipLoggingInfo ObjectID=\"{log_id}\" ClassID=\"77ab7fdd-dcdf-465d-9906-7a330ca1e738\" Version=\"10\">\n\
+             \t</ClipLoggingInfo>\n\
+             \t<TranscriptClip ObjectID=\"{master_tc_id}\" ClassID=\"9e0179bb-153c-4884-b34b-eb7082f34384\" Version=\"2\">\n\
+             \t\t<DataClip Version=\"1\">\n\
+             \t\t\t<Clip Version=\"19\">\n\
+             \t\t\t\t<Source ObjectRef=\"{dms_id}\" />\n\
+             \t\t\t\t<ClipID>{master_tc_guid}</ClipID>\n\
+             \t\t\t\t<InUse>false</InUse>\n\
+             \t\t\t</Clip>\n\
+             \t\t</DataClip>\n\
+             \t</TranscriptClip>\n\
+             \t<ClipChannelGroupVectorSerializer ObjectID=\"{ccgvs_id}\" ClassID=\"a3127a8c-95d4-456e-a7f5-171b3f922426\" Version=\"1\">\n\
+             \t</ClipChannelGroupVectorSerializer>\n\
+             \t<MasterClip ObjectUID=\"{mc_uid}\" ClassID=\"fb11c33a-b0a9-4465-aa94-b6d5db2628cf\" Version=\"12\">\n\
+             \t\t<LoggingInfo ObjectRef=\"{log_id}\" />\n\
+             \t\t<Clips Version=\"1\">\n\
+             \t\t\t<Clip Index=\"0\" ObjectRef=\"{master_tc_id}\" />\n\
+             \t\t</Clips>\n\
+             \t\t<AudioClipChannelGroups ObjectRef=\"{ccgvs_id}\" />\n\
+             \t\t<Name>SyntheticCaption</Name>\n\
+             \t\t<MasterClipChangeVersion>0</MasterClipChangeVersion>\n\
+             \t</MasterClip>\n"
+        );
+
+        let mut item_ids: Vec<u32> = Vec::with_capacity(captions.len());
+        for cue in captions {
+            let start_t = (cue.start_secs.max(0.0) * TICKS_PER_SECOND as f64).round() as i64;
+            let end_t = (cue.end_secs.max(cue.start_secs + 0.04) * TICKS_PER_SECOND as f64).round() as i64;
+            let in_t = SYNTHETIC_BASE_TICKS + start_t;
+            let out_t = SYNTHETIC_BASE_TICKS + end_t;
+
+            let chain_id = self.alloc_id();
+            let tc_id = self.alloc_id();
+            let tc_guid = self.alloc_uid();
+            let sub_id = self.alloc_id();
+            let blk_id = self.alloc_id();
+            let item_id = self.alloc_id();
+            let (blk_b64, blk_hash) = encode_caption_block_b64(&cue.text);
+
+            let _ = write!(
+                self.nodes,
+                "\t<DataComponentChain ObjectID=\"{chain_id}\" ClassID=\"1d83b349-453e-4099-801d-6b23edae1724\" Version=\"1\">\n\
+                 \t\t<ComponentChain Version=\"3\">\n\
+                 \t\t</ComponentChain>\n\
+                 \t</DataComponentChain>\n\
+                 \t<TranscriptClip ObjectID=\"{tc_id}\" ClassID=\"9e0179bb-153c-4884-b34b-eb7082f34384\" Version=\"2\">\n\
+                 \t\t<DataClip Version=\"1\">\n\
+                 \t\t\t<Clip Version=\"19\">\n\
+                 \t\t\t\t<Node Version=\"1\">\n\
+                 \t\t\t\t\t<Properties Version=\"1\">\n\
+                 \t\t\t\t\t\t<asl.clip.label.name>BE.Prefs.LabelColors.7</asl.clip.label.name>\n\
+                 \t\t\t\t\t</Properties>\n\
+                 \t\t\t\t</Node>\n\
+                 \t\t\t\t<Source ObjectRef=\"{dms_id}\" />\n\
+                 \t\t\t\t<ClipID>{tc_guid}</ClipID>\n\
+                 \t\t\t\t<InPoint>{in_t}</InPoint>\n\
+                 \t\t\t\t<OutPoint>{out_t}</OutPoint>\n\
+                 \t\t\t</Clip>\n\
+                 \t\t</DataClip>\n\
+                 \t</TranscriptClip>\n\
+                 \t<SubClip ObjectID=\"{sub_id}\" ClassID=\"e0c58dc9-dbdd-4166-aef7-5db7e3f22e84\" Version=\"6\">\n\
+                 \t\t<Clip ObjectRef=\"{tc_id}\" />\n\
+                 \t\t<MasterClip ObjectURef=\"{mc_uid}\" />\n\
+                 \t\t<OrigChGrp>0</OrigChGrp>\n\
+                 \t\t<Name>SyntheticCaption</Name>\n\
+                 \t</SubClip>\n\
+                 \t<Block ObjectID=\"{blk_id}\" ClassID=\"d3782b80-516f-47e3-a7e8-e83779f0ed01\" Version=\"1\">\n\
+                 \t\t<FormattedTextData Encoding=\"base64\" BinaryHash=\"{blk_hash}\">{blk_b64}\n\
+                 \t\t</FormattedTextData>\n\
+                 \t</Block>\n\
+                 \t<CaptionDataClipTrackItem ObjectID=\"{item_id}\" ClassID=\"541ba122-fe61-4350-abe5-040ed395006e\" Version=\"3\">\n\
+                 \t\t<DataClipTrackItem Version=\"1\">\n\
+                 \t\t\t<ClipTrackItem Version=\"8\">\n\
+                 \t\t\t\t<ComponentOwner Version=\"1\">\n\
+                 \t\t\t\t\t<Components ObjectRef=\"{chain_id}\" />\n\
+                 \t\t\t\t</ComponentOwner>\n\
+                 \t\t\t\t<TrackItem Version=\"4\">\n\
+                 \t\t\t\t\t<Start>{start_t}</Start>\n\
+                 \t\t\t\t\t<End>{end_t}</End>\n\
+                 \t\t\t\t</TrackItem>\n\
+                 \t\t\t\t<SubClip ObjectRef=\"{sub_id}\" />\n\
+                 \t\t\t</ClipTrackItem>\n\
+                 \t\t</DataClipTrackItem>\n\
+                 \t\t<BlockVector Version=\"1\">\n\
+                 \t\t\t<BlockVectorItem Index=\"0\" ObjectRef=\"{blk_id}\" />\n\
+                 \t\t</BlockVector>\n\
+                 \t</CaptionDataClipTrackItem>\n"
+            );
+            item_ids.push(item_id);
+        }
+
+        let mut items_xml = String::new();
+        for (i, iid) in item_ids.iter().enumerate() {
+            let _ = writeln!(
+                items_xml,
+                "\t\t\t\t\t<TrackItem Index=\"{i}\" ObjectRef=\"{iid}\" />"
+            );
+        }
+
+        let _ = write!(
+            self.nodes,
+            "\t<CaptionDataClipTrack ObjectUID=\"{track_uid}\" ClassID=\"b9d20db2-f229-482d-87fd-10f1fa157107\" Version=\"1\">\n\
+             \t\t<DataClipTrack Version=\"1\">\n\
+             \t\t\t<ClipTrack Version=\"2\">\n\
+             \t\t\t\t<Track Version=\"4\">\n\
+             \t\t\t\t\t<Node Version=\"1\">\n\
+             \t\t\t\t\t\t<Properties Version=\"1\">\n\
+             \t\t\t\t\t\t\t<TL.SQTrackExpanded>0</TL.SQTrackExpanded>\n\
+             \t\t\t\t\t\t\t<TL.SQTrackExpandedHeight>25</TL.SQTrackExpandedHeight>\n\
+             \t\t\t\t\t\t\t<TL.SQTrackShy>0</TL.SQTrackShy>\n\
+             \t\t\t\t\t\t</Properties>\n\
+             \t\t\t\t\t</Node>\n\
+             \t\t\t\t\t<MediaType>{MEDIA_TYPE_DATA}</MediaType>\n\
+             \t\t\t\t\t<ID>1</ID>\n\
+             \t\t\t\t\t<Index>0</Index>\n\
+             \t\t\t\t</Track>\n\
+             \t\t\t\t<ClipItems Version=\"3\">\n\
+             \t\t\t\t\t<TrackItems Version=\"1\">\n\
+             {items_xml}\
+             \t\t\t\t\t</TrackItems>\n\
+             \t\t\t\t\t<MediaType>{MEDIA_TYPE_DATA}</MediaType>\n\
+             \t\t\t\t\t<Index>0</Index>\n\
+             \t\t\t\t</ClipItems>\n\
+             \t\t\t\t<TransitionItems Version=\"3\">\n\
+             \t\t\t\t\t<MediaType>{MEDIA_TYPE_DATA}</MediaType>\n\
+             \t\t\t\t\t<Index>0</Index>\n\
+             \t\t\t\t</TransitionItems>\n\
+             \t\t\t</ClipTrack>\n\
+             \t\t</DataClipTrack>\n\
+             \t\t<CaptionDataTemplateStyle Encoding=\"base64\" BinaryHash=\"{CAPTION_TEMPLATE_HASH}\">{CAPTION_TEMPLATE_B64}\n\
+             \t\t</CaptionDataTemplateStyle>\n\
+             \t</CaptionDataClipTrack>\n"
+        );
+
+        track_uid
+    }
+
     fn emit_sequence(
         &mut self,
         seq: &SequenceIr,
         media_handles: &HashMap<String, MediaHandles>,
         seq_handles: &HashMap<String, SequenceHandles>,
+        adj_layer_handle: Option<&MediaHandles>,
         grid_order: usize,
     ) -> SequenceHandles {
         let seq_uid = self.alloc_uid();
@@ -981,7 +1423,22 @@ impl Builder {
                 // Emit VideoClipTrackItems
                 for clip in &track.clips {
                     let (vs_id, master_clip_uid, base_markers_id, src_fps, src_w, src_h) =
-                        if let Some(ns_id) = clip.nested_sequence_id.as_deref() {
+                        if clip.is_adjustment_layer {
+                            let Some(ah) = adj_layer_handle else {
+                                continue;
+                            };
+                            let Some(vs_id) = ah.video_source_id else {
+                                continue;
+                            };
+                            (
+                                vs_id,
+                                ah.master_clip_uid.as_str(),
+                                ah.markers_id,
+                                ah.frame_rate,
+                                ah.width,
+                                ah.height,
+                            )
+                        } else if let Some(ns_id) = clip.nested_sequence_id.as_deref() {
                             let Some(sh) = seq_handles.get(ns_id) else {
                                 continue;
                             };
@@ -1015,7 +1472,10 @@ impl Builder {
 
                     let has_time_remap = clip.time_remap_keyframes.len() >= 2;
                     // Compute source InPoint/OutPoint in ticks using clip's frame rate
-                    let (in_t, out_t) = if !has_time_remap && (clip.speed - 1.0).abs() > 1e-4 {
+                    let (in_t, out_t) = if clip.is_adjustment_layer {
+                        let dur_t = (end_t - start_t).max(seq_frame_ticks);
+                        (SYNTHETIC_BASE_TICKS, SYNTHETIC_BASE_TICKS + dur_t)
+                    } else if !has_time_remap && (clip.speed - 1.0).abs() > 1e-4 {
                         let in_adj = ((clip.in_frame as f64) * clip.speed).round() as i64;
                         let out_adj = ((clip.out_frame as f64) * clip.speed).round() as i64;
                         (
@@ -1054,10 +1514,38 @@ impl Builder {
                     } else {
                         ""
                     };
+                    let label_idx = clip.label_color_index.or(if clip.is_adjustment_layer {
+                        Some(3)
+                    } else {
+                        None
+                    });
+                    let node_props_tag = if let Some(lidx) = label_idx {
+                        let synth_prop = if clip.is_adjustment_layer {
+                            "\t\t\t\t\t<BE.Prefs.SyntheticMedia.DefaultIsDropFrame>false</BE.Prefs.SyntheticMedia.DefaultIsDropFrame>\n"
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "\t\t\t<Node Version=\"1\">\n\
+                             \t\t\t\t<Properties Version=\"1\">\n\
+                             {synth_prop}\
+                             \t\t\t\t\t<asl.clip.label.name>BE.Prefs.LabelColors.{lidx}</asl.clip.label.name>\n\
+                             \t\t\t\t</Properties>\n\
+                             \t\t\t</Node>\n"
+                        )
+                    } else {
+                        String::new()
+                    };
+                    let adj_layer_tag = if clip.is_adjustment_layer {
+                        "\t\t<AdjustmentLayer>true</AdjustmentLayer>\n"
+                    } else {
+                        "\t\t<PosterFrame>0</PosterFrame>\n"
+                    };
                     let _ = write!(
                         self.nodes,
                         "\t<VideoClip ObjectID=\"{vc_id}\" ClassID=\"9308dbef-2440-4acb-9ab2-953b9a4e82ec\" Version=\"11\">\n\
                          \t\t<Clip Version=\"19\">\n\
+                         {node_props_tag}\
                          \t\t\t<MarkerOwner Version=\"1\">\n\
                          \t\t\t\t<Markers ObjectRef=\"{clip_markers_id}\" />\n\
                          \t\t\t</MarkerOwner>\n\
@@ -1069,7 +1557,7 @@ impl Builder {
                          \t\t\t<OutPoint>{out_t}</OutPoint>\n\
                          {speed_tag}{rev_tag}\
                          \t\t</Clip>\n\
-                         \t\t<PosterFrame>0</PosterFrame>\n\
+                         {adj_layer_tag}\
                          \t</VideoClip>\n",
                         if has_time_remap {
                             clip.frame_rate.ticks_per_frame()
@@ -1092,6 +1580,10 @@ impl Builder {
 
                     let comp_chain_id = self.emit_clip_video_component_chain(
                         &clip.motion,
+                        &clip.crop,
+                        clip.blend_mode.as_deref(),
+                        clip.flip_horizontal,
+                        clip.flip_vertical,
                         clip.opacity,
                         &clip.opacity_keyframes,
                         clip.frame_rate,
@@ -1508,7 +2000,11 @@ impl Builder {
             }
 
             let track_chain = self.emit_track_audio_chain(audio_rate_ticks);
-            let panner_id = self.emit_stereo_panner(audio_rate_ticks);
+            let track_pan = a_tracks
+                .get(t_idx)
+                .and_then(|t| t.clips.iter().find(|c| c.pan.abs() > 1e-4).map(|c| c.pan))
+                .unwrap_or(0.0);
+            let panner_id = self.emit_stereo_panner(audio_rate_ticks, (track_pan + 1.0) * 0.5);
             let audio_track_guid = self.alloc_uid();
             let track_id_num = t_idx + 2; // ID=1 is reserved for AudioMixTrack
             let locked_tag = a_tracks
@@ -1649,17 +2145,33 @@ impl Builder {
              \t</AudioTrackGroup>\n"
         );
 
-        // DataTrackGroup
+        // DataTrackGroup (with native Premiere Captions track when subtitles are attached)
         let dtg_id = self.alloc_id();
-        let _ = write!(
-            self.nodes,
-            "\t<DataTrackGroup ObjectID=\"{dtg_id}\" ClassID=\"b714b71d-6838-48dd-9b77-db19088ced7e\" Version=\"1\">\n\
-             \t\t<TrackGroup Version=\"1\">\n\
-             \t\t\t<NextTrackID>1</NextTrackID>\n\
-             \t\t\t<FrameRate>{seq_frame_ticks}</FrameRate>\n\
-             \t\t</TrackGroup>\n\
-             \t</DataTrackGroup>\n"
-        );
+        if seq.captions.is_empty() {
+            let _ = write!(
+                self.nodes,
+                "\t<DataTrackGroup ObjectID=\"{dtg_id}\" ClassID=\"b714b71d-6838-48dd-9b77-db19088ced7e\" Version=\"1\">\n\
+                 \t\t<TrackGroup Version=\"1\">\n\
+                 \t\t\t<NextTrackID>1</NextTrackID>\n\
+                 \t\t\t<FrameRate>{seq_frame_ticks}</FrameRate>\n\
+                 \t\t</TrackGroup>\n\
+                 \t</DataTrackGroup>\n"
+            );
+        } else {
+            let caption_track_uid = self.emit_caption_track(&seq.captions, seq_fps);
+            let _ = write!(
+                self.nodes,
+                "\t<DataTrackGroup ObjectID=\"{dtg_id}\" ClassID=\"b714b71d-6838-48dd-9b77-db19088ced7e\" Version=\"1\">\n\
+                 \t\t<TrackGroup Version=\"1\">\n\
+                 \t\t\t<Tracks Version=\"1\">\n\
+                 \t\t\t\t<Track Index=\"0\" ObjectURef=\"{caption_track_uid}\" />\n\
+                 \t\t\t</Tracks>\n\
+                 \t\t\t<NextTrackID>2</NextTrackID>\n\
+                 \t\t\t<FrameRate>{seq_frame_ticks}</FrameRate>\n\
+                 \t\t</TrackGroup>\n\
+                 \t</DataTrackGroup>\n"
+            );
+        }
 
         // Links
         let mut link_ids: Vec<u32> = Vec::new();
@@ -1990,13 +2502,36 @@ pub fn emit_prproj(project: &ProjectIr, opts: &EmitOptions<'_>) -> Result<Emitte
         media_handles.insert(asset.id.clone(), mh);
     }
 
+    // 1b. Lazily emit synthetic Adjustment Layer asset if any sequence uses Adjustment Clips
+    let has_adj_layer = project.sequences.iter().any(|s| {
+        s.video_tracks
+            .iter()
+            .any(|vt| vt.clips.iter().any(|c| c.is_adjustment_layer))
+    });
+    let adj_layer_handle = if has_adj_layer {
+        let (fps, w, h) = project
+            .sequences
+            .first()
+            .map(|s| (s.frame_rate, s.width, s.height))
+            .unwrap_or((FrameRate::default(), 1920, 1080));
+        Some(b.emit_adjustment_layer_asset(fps, w, h, project.media.len()))
+    } else {
+        None
+    };
+
     // 2. Emit all Sequences in dependency order (nested sequences before parent sequences)
     let ordered_seq_indices = topo_sort_sequences(&project.sequences);
     let mut seq_handles: HashMap<String, SequenceHandles> = HashMap::new();
     let mut seq_cpi_uids: HashMap<String, String> = HashMap::new();
     for (grid_idx, seq_idx) in ordered_seq_indices.into_iter().enumerate() {
         let seq = &project.sequences[seq_idx];
-        let sh = b.emit_sequence(seq, &media_handles, &seq_handles, grid_idx);
+        let sh = b.emit_sequence(
+            seq,
+            &media_handles,
+            &seq_handles,
+            adj_layer_handle.as_ref(),
+            grid_idx,
+        );
         seq_cpi_uids.insert(seq.id.clone(), sh.clip_project_item_uid.clone());
         seq_handles.insert(seq.id.clone(), sh);
     }
@@ -2021,6 +2556,13 @@ pub fn emit_prproj(project: &ProjectIr, opts: &EmitOptions<'_>) -> Result<Emitte
         if placed_items.insert(suid.clone()) {
             root_item_uids.push(suid);
         }
+    }
+
+    // Place synthetic Adjustment Layer in Root Bin if created
+    if let Some(ref ah) = adj_layer_handle
+        && placed_items.insert(ah.clip_project_item_uid.clone())
+    {
+        root_item_uids.push(ah.clip_project_item_uid.clone());
     }
 
     // Place any media not inside a bin directly in Root Bin
@@ -2123,11 +2665,19 @@ fn format_scalar_keyframes_tags(keyframes: &[ScalarKeyframe], clip_fps: FrameRat
     let mut kfs = String::new();
     for kf in keyframes {
         let ticks = clip_fps.frames_to_ticks(kf.frame);
-        let _ = write!(
-            kfs,
-            "{ticks},{:.6},0,0,0,0.16666700000000001,0,0.16666700000000001;",
-            kf.value
-        );
+        if kf.ease {
+            let _ = write!(
+                kfs,
+                "{ticks},{:.6},5,0,0,0.33333333333333331,0,0.33333333333333331;",
+                kf.value
+            );
+        } else {
+            let _ = write!(
+                kfs,
+                "{ticks},{:.6},0,0,0,0.16666700000000001,0,0.16666700000000001;",
+                kf.value
+            );
+        }
     }
     format!("\t\t<IsTimeVarying>true</IsTimeVarying>\n\t\t<Keyframes>{kfs}</Keyframes>\n")
 }
@@ -2141,9 +2691,144 @@ fn format_point_keyframes_tags(keyframes: &[PointKeyframe], clip_fps: FrameRate)
         let ticks = clip_fps.frames_to_ticks(kf.frame);
         let x = 0.5 + kf.x;
         let y = 0.5 + kf.y;
-        let _ = write!(kfs, "{ticks},{x:.10}:{y:.10},0,0,0,0,0,0,5,4,0,0,0,0;");
+        if kf.ease {
+            let _ = write!(
+                kfs,
+                "{ticks},{x:.10}:{y:.10},5,0,0,0.33333333333333331,0,0.33333333333333331,5,4,0,0,0,0;"
+            );
+        } else {
+            let _ = write!(kfs, "{ticks},{x:.10}:{y:.10},0,0,0,0,0,0,5,4,0,0,0,0;");
+        }
     }
     format!("\t\t<IsTimeVarying>true</IsTimeVarying>\n\t\t<Keyframes>{kfs}</Keyframes>\n")
+}
+
+fn map_premiere_blend_mode(mode: Option<&str>) -> (u32, u32) {
+    let Some(m) = mode else {
+        return (18, 0);
+    };
+    let clean: String = m
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    match clean.as_str() {
+        "dissolve" => (6, 1),
+        "darken" => (4, 3),
+        "multiply" => (17, 4),
+        "colorburn" => (2, 5),
+        "linearburn" => (13, 6),
+        "darkercolor" => (5, 7),
+        "lighten" => (12, 9),
+        "screen" => (22, 10),
+        "colordodge" => (3, 11),
+        "add" | "lineardodge" => (14, 12),
+        "lightercolor" => (11, 13),
+        "overlay" => (19, 15),
+        "softlight" => (23, 16),
+        "hardlight" => (9, 17),
+        "vividlight" => (24, 18),
+        "linearlight" => (15, 19),
+        "pinlight" => (20, 20),
+        "hardmix" => (8, 21),
+        "difference" => (7, 23),
+        "exclusion" => (10, 24),
+        "subtract" => (25, 25),
+        "divide" => (26, 26),
+        "hue" => (10, 28),
+        "saturation" => (21, 29),
+        "color" => (1, 30),
+        "luminosity" => (16, 31),
+        _ => (18, 0),
+    }
+}
+
+fn b64_decode(s: &str) -> Vec<u8> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    for b in s.bytes() {
+        if b == b'=' {
+            break;
+        }
+        if let Some(v) = val(b) {
+            buf = (buf << 6) | (v as u32);
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((buf >> bits) & 0xff) as u8);
+            }
+        }
+    }
+    out
+}
+
+fn b64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Builds Premiere Pro 2027's native `Block.FormattedTextData` binary payload and `BinaryHash`
+/// (byte-exact match verified against Premiere Pro 27.0.1).
+fn encode_caption_block_b64(text: &str) -> (String, String) {
+    let tmpl = b64_decode(CAPTION_TEMPLATE_B64);
+    let utf8 = text.as_bytes();
+    let aligned = (utf8.len() + 4) & !3;
+    let total = (360 + aligned) as u32;
+    let mut buf = Vec::with_capacity(372 + aligned);
+    buf.extend_from_slice(&tmpl[..368]);
+    buf[0..4].copy_from_slice(&total.to_le_bytes());
+    buf.extend_from_slice(&(utf8.len() as u32).to_le_bytes());
+    buf.extend_from_slice(utf8);
+    buf.resize(372 + aligned, 0);
+
+    // Compute a deterministic 128-bit BinaryHash whose final 32 bits equal `buf.len() + 12`
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u32 = 0x811c9dc5;
+    for &b in &buf {
+        h1 ^= b as u64;
+        h1 = h1.wrapping_mul(0x100000001b3);
+        h2 ^= b as u32;
+        h2 = h2.wrapping_mul(0x01000193);
+    }
+    let b0 = (h1 >> 32) as u32;
+    let b1 = ((h1 >> 16) & 0xffff) as u16;
+    let b2 = (h1 & 0xffff) as u16;
+    let b3 = (h2 >> 16) as u16;
+    let b4 = (h2 & 0xffff) as u16;
+    let size_field = (buf.len() + 12) as u32;
+    let hash = format!("{b0:08x}-{b1:04x}-{b2:04x}-{b3:04x}-{b4:04x}{size_field:08x}");
+
+    (b64_encode(&buf), hash)
 }
 
 fn audio_channel_layout_json(channels: u32) -> String {

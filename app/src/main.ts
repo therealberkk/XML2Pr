@@ -46,6 +46,7 @@ interface ConversionReport {
   bin_count: number;
   sequences: SequenceSummary[];
   warnings: ConversionWarning[];
+  missing_media: string[];
   output_bytes: number;
   validated_object_count: number;
 }
@@ -165,7 +166,7 @@ function t() {
 
 function isSupportedTimelinePath(p: string): boolean {
   const low = p.toLowerCase();
-  return low.endsWith(".xml") || low.endsWith(".otio");
+  return low.endsWith(".xml") || low.endsWith(".otio") || low.endsWith(".fcpxml");
 }
 
 function applyLanguage() {
@@ -548,8 +549,12 @@ function renderLoaded() {
     renderTimeline(seq);
   }
 
-  if (currentReport.warnings.length > 0) {
-    warningsBox.textContent = currentReport.warnings.map((w) => w.message).join(" ");
+  const notes: string[] = currentReport.warnings.map((w) => w.message);
+  if (currentReport.missing_media && currentReport.missing_media.length > 0) {
+    notes.push(c.missingMediaHint(currentReport.missing_media.length));
+  }
+  if (notes.length > 0) {
+    warningsBox.textContent = notes.join(" ");
     warningsBox.classList.remove("hidden");
   } else {
     warningsBox.classList.add("hidden");
@@ -622,7 +627,7 @@ async function pickInputFiles(appendToBatch = false) {
   const selected = await open({
     multiple: true,
     title: t().openDialogTitle,
-    filters: [{ name: "Timeline (XML / OTIO)", extensions: ["xml", "otio"] }],
+    filters: [{ name: "Timeline (XML / OTIO / FCPXML)", extensions: ["xml", "otio", "fcpxml"] }],
   });
   if (Array.isArray(selected) && selected.length > 0) {
     await handleSelectedPaths(selected, appendToBatch);

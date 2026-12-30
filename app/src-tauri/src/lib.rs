@@ -60,6 +60,7 @@ fn convert_xml(
     let opts = ConvertOptions {
         path_mappings,
         project_version: project_version.unwrap_or(46),
+        srt_path: None,
     };
     let report = convert_file(&input, &output, &opts).map_err(|e| e.to_string())?;
     let elapsed_ms = start.elapsed().as_millis() as u64;
@@ -81,6 +82,7 @@ fn convert_batch(
     let opts = ConvertOptions {
         path_mappings,
         project_version: project_version.unwrap_or(46),
+        srt_path: None,
     };
     let custom_dir = output_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
 

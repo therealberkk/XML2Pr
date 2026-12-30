@@ -1,6 +1,7 @@
 use crate::error::{Error, Result};
 use crate::ir::*;
 use crate::path_map::{apply_path_mappings, decode_pathurl, PathMapping};
+use crate::srt_parser::map_label_color_name;
 use crate::time::FrameRate;
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -182,7 +183,10 @@ impl<'a> ParserState<'a> {
             .text_of("name")
             .unwrap_or(xml_id)
             .to_string();
-        if node.child("pathurl").is_some() && node.text_of("pathurl").is_none() {
+        if node.child("pathurl").is_some()
+            && node.text_of("pathurl").is_none()
+            && !name.eq_ignore_ascii_case("Adjustment Clip")
+        {
             self.warn_once(
                 &format!("compound-empty-path:{name}"),
                 "RESOLVE_COMPOUND_CLIP_XML",
@@ -434,6 +438,7 @@ impl<'a> ParserState<'a> {
             audio_sample_rate,
             video_tracks,
             audio_tracks,
+            captions: Vec::new(),
             links,
             markers,
         }
@@ -561,7 +566,16 @@ impl<'a> ParserState<'a> {
         seq_rate: FrameRate,
         raw_links: &mut Vec<Vec<String>>,
     ) -> Option<(VideoClipItemIr, bool, bool)> {
-        let (media_id, nested_sequence_id) = if let Some(seq_node) = node.child("sequence") {
+        let name = node.text_of("name").unwrap_or("Clip").to_string();
+        let is_adjustment_layer = name.eq_ignore_ascii_case("Adjustment Clip")
+            && node
+                .child("file")
+                .and_then(|f| f.text_of("pathurl"))
+                .is_none();
+
+        let (media_id, nested_sequence_id) = if is_adjustment_layer {
+            (String::new(), None)
+        } else if let Some(seq_node) = node.child("sequence") {
             let sid = self.resolve_nested_sequence(seq_node);
             (String::new(), Some(sid))
         } else {
@@ -578,7 +592,6 @@ impl<'a> ParserState<'a> {
             .attr("id")
             .unwrap_or(fallback_id)
             .to_string();
-        let name = node.text_of("name").unwrap_or("Clip").to_string();
         let frame_rate = parse_rate(node.child("rate")).unwrap_or(seq_rate);
         let raw_start = node.i64_of("start").unwrap_or(0);
         let raw_end = node.i64_of("end").unwrap_or(-1);
@@ -586,7 +599,19 @@ impl<'a> ParserState<'a> {
         let out_frame = node.i64_of("out").unwrap_or(in_frame + 1);
         let enabled = node.bool_of("enabled").unwrap_or(true);
 
+        let blend_mode = node
+            .text_of("compositemode")
+            .filter(|m| !m.eq_ignore_ascii_case("normal"))
+            .map(|m| m.to_string());
+        let label_color_index = node
+            .child("labels")
+            .and_then(|l| l.text_of("label2").or_else(|| l.text_of("label")))
+            .and_then(map_label_color_name);
+
         let mut motion = VideoMotionIr::default();
+        let mut crop = VideoCropIr::default();
+        let mut flip_horizontal = false;
+        let mut flip_vertical = false;
         let mut opacity = 100.0;
         let mut opacity_keyframes: Vec<ScalarKeyframe> = Vec::new();
         let mut speed = 1.0;
@@ -646,17 +671,20 @@ impl<'a> ParserState<'a> {
                         let mut variable_speed = false;
                         let mut graph_kfs: Vec<TimeRemapKeyframe> = Vec::new();
                         let mut const_speed = 1.0;
+                        let mut is_zero_speed = false;
                         let mut const_reverse = false;
 
                         for p in effect.children_named("parameter") {
                             match p.text_of("parameterid").unwrap_or("") {
                                 "speed" => {
-                                    if let Some(v) = p.f64_of("value")
-                                        && v.abs() > 0.001
-                                    {
-                                        const_speed = v.abs() / 100.0;
-                                        if v < 0.0 {
-                                            const_reverse = true;
+                                    if let Some(v) = p.f64_of("value") {
+                                        if v.abs() <= 0.001 {
+                                            is_zero_speed = true;
+                                        } else {
+                                            const_speed = v.abs() / 100.0;
+                                            if v < 0.0 {
+                                                const_reverse = true;
+                                            }
                                         }
                                     }
                                 }
@@ -690,7 +718,24 @@ impl<'a> ParserState<'a> {
                             }
                         }
 
-                        if variable_speed && graph_kfs.len() >= 2 {
+                        if is_zero_speed && !graph_kfs.is_empty() {
+                            // Resolve Freeze Frame: speed=0 with constant source frame in graphdict!
+                            let hold_sec = graph_kfs[0].source_secs;
+                            let end_ticks = frame_rate
+                                .frames_to_ticks(out_frame.max(in_frame + 1) + 1_000_000);
+                            time_remap_keyframes = vec![
+                                TimeRemapKeyframe {
+                                    clip_ticks: 0,
+                                    source_secs: hold_sec,
+                                },
+                                TimeRemapKeyframe {
+                                    clip_ticks: end_ticks,
+                                    source_secs: hold_sec,
+                                },
+                            ];
+                            speed = 1.0;
+                            reverse = false;
+                        } else if variable_speed && graph_kfs.len() >= 2 {
                             graph_kfs.sort_by_key(|k| k.clip_ticks);
                             graph_kfs.dedup_by_key(|k| k.clip_ticks);
                             time_remap_keyframes = graph_kfs;
@@ -702,18 +747,42 @@ impl<'a> ParserState<'a> {
                         }
                     }
                     "crop" => {
-                        // Resolve emits zeroed Crop on every clip; only warn if non-zero crop is used.
-                        let has_nonzero = effect
-                            .children_named("parameter")
-                            .filter_map(|p| p.f64_of("value"))
-                            .any(|v| v.abs() > 1e-4);
-                        if has_nonzero {
-                            self.warn_once(
-                                "crop",
-                                "UNSUPPORTED_CROP",
-                                "Clip crop filter detected; skipped in rough cut conversion."
-                                    .to_string(),
-                            );
+                        for p in effect.children_named("parameter") {
+                            let val = p.f64_of("value").unwrap_or(0.0).clamp(0.0, 100.0);
+                            match p.text_of("parameterid").unwrap_or("") {
+                                "left" => crop.left = val,
+                                "top" => crop.top = val,
+                                "right" => crop.right = val,
+                                "bottom" => crop.bottom = val,
+                                _ => {}
+                            }
+                        }
+                    }
+                    "flop" => {
+                        let mut found_dir = false;
+                        for p in effect.children_named("parameter") {
+                            if p.text_of("parameterid") == Some("direction") {
+                                let v = p.text_of("value").unwrap_or("1");
+                                match v {
+                                    "1" | "horizontal" => {
+                                        flip_horizontal = true;
+                                        found_dir = true;
+                                    }
+                                    "2" | "vertical" => {
+                                        flip_vertical = true;
+                                        found_dir = true;
+                                    }
+                                    "3" | "both" => {
+                                        flip_horizontal = true;
+                                        flip_vertical = true;
+                                        found_dir = true;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if !found_dir {
+                            flip_horizontal = true;
                         }
                     }
                     other if !other.is_empty() => {
@@ -737,6 +806,7 @@ impl<'a> ParserState<'a> {
                 name,
                 media_id,
                 nested_sequence_id,
+                is_adjustment_layer,
                 frame_rate,
                 start_frame: raw_start.max(0),
                 end_frame: raw_end.max(0),
@@ -744,6 +814,11 @@ impl<'a> ParserState<'a> {
                 out_frame,
                 enabled,
                 motion,
+                crop,
+                blend_mode,
+                flip_horizontal,
+                flip_vertical,
+                label_color_index,
                 opacity,
                 opacity_keyframes,
                 speed,
@@ -1060,7 +1135,8 @@ fn parse_scalar_keyframes(
                 Some((lo, hi)) => raw.clamp(lo, hi),
                 None => raw,
             };
-            Some(ScalarKeyframe { frame, value })
+            let ease = kf.child("inbez").is_some() || kf.child("outbez").is_some();
+            Some(ScalarKeyframe { frame, value, ease })
         })
         .collect();
     list.sort_by_key(|k| k.frame);
@@ -1085,7 +1161,8 @@ fn parse_point_keyframes(param_node: &XmlNode) -> Vec<PointKeyframe> {
             let val = kf.child("value")?;
             let x = val.f64_of("horiz").unwrap_or(0.0);
             let y = val.f64_of("vert").unwrap_or(0.0);
-            Some(PointKeyframe { frame, x, y })
+            let ease = kf.child("inbez").is_some() || kf.child("outbez").is_some();
+            Some(PointKeyframe { frame, x, y, ease })
         })
         .collect();
     list.sort_by_key(|k| k.frame);

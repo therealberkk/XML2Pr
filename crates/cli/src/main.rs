@@ -6,16 +6,20 @@ use std::path::{Path, PathBuf};
 #[command(
     name = "xml2pr",
     version,
-    about = "Convert FCP 7 XML (.xml) or OpenTimelineIO (.otio) timelines directly into Adobe Premiere Pro (.prproj) projects"
+    about = "Convert FCP 7 XML (.xml), OpenTimelineIO (.otio), or FCPXML (.fcpxml) timelines directly into Adobe Premiere Pro (.prproj) projects"
 )]
 struct Args {
-    /// One or more input .xml / .otio files, or folders containing them
+    /// One or more input .xml / .otio / .fcpxml files, or folders containing them
     #[arg(required = true)]
     inputs: Vec<PathBuf>,
 
     /// Output .prproj file (single input) or output directory (batch mode)
     #[arg(short, long)]
     output: Option<PathBuf>,
+
+    /// Optional .srt subtitle file to embed as a native Premiere Pro Captions track (sibling <name>.srt is auto-detected)
+    #[arg(long = "srt", value_name = "FILE")]
+    srt: Option<PathBuf>,
 
     /// Path prefix remapping in FROM=TO format (repeatable, e.g. --map-path "/Volumes/Work=D:\\Work")
     #[arg(long = "map-path", value_name = "FROM=TO")]
@@ -59,7 +63,11 @@ fn is_supported_timeline(path: &Path) -> bool {
         && path
             .extension()
             .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("xml") || e.eq_ignore_ascii_case("otio"))
+            .map(|e| {
+                e.eq_ignore_ascii_case("xml")
+                    || e.eq_ignore_ascii_case("otio")
+                    || e.eq_ignore_ascii_case("fcpxml")
+            })
             .unwrap_or(false)
 }
 
@@ -81,7 +89,7 @@ fn main() {
 
     let files = collect_input_files(&args.inputs);
     if files.is_empty() {
-        eprintln!("Error: no .xml or .otio files found.");
+        eprintln!("Error: no .xml, .otio, or .fcpxml files found.");
         std::process::exit(1);
     }
 
@@ -117,6 +125,7 @@ fn main() {
     let opts = ConvertOptions {
         path_mappings: mappings,
         project_version: args.schema_version,
+        srt_path: args.srt.clone(),
     };
 
     let mut ok_count = 0usize;
@@ -205,6 +214,19 @@ fn print_report(report: &prproj_core::ConversionReport, out: Option<&PathBuf>, j
         println!("Warnings ({}):", report.warnings.len());
         for w in &report.warnings {
             println!("  [{}] {}", w.code, w.message);
+        }
+    }
+
+    if !report.missing_media.is_empty() {
+        println!(
+            "Offline media ({} not found on this machine — use --map-path if delivering cross-platform):",
+            report.missing_media.len()
+        );
+        for m in report.missing_media.iter().take(5) {
+            println!("  - {m}");
+        }
+        if report.missing_media.len() > 5 {
+            println!("  ... and {} more", report.missing_media.len() - 5);
         }
     }
 
