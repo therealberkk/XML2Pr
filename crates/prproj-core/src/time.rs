@@ -48,6 +48,46 @@ impl FrameRate {
         frames.saturating_mul(self.ticks_per_frame())
     }
 
+    pub fn ticks_to_frames(&self, ticks: i64) -> i64 {
+        let tpf = self.ticks_per_frame().max(1) as f64;
+        ((ticks as f64) / tpf).round() as i64
+    }
+
+    /// Reconstructs the closest standard broadcast `FrameRate` from Premiere's ticks-per-frame value.
+    pub fn from_ticks(ticks: i64) -> Self {
+        if ticks <= 0 {
+            return Self::default();
+        }
+        const CANDIDATES: &[(u32, bool)] = &[
+            (24, true),
+            (24, false),
+            (25, false),
+            (30, true),
+            (30, false),
+            (48, false),
+            (50, false),
+            (60, true),
+            (60, false),
+        ];
+        let mut best = Self::default();
+        let mut best_diff = i64::MAX;
+        for &(tb, ntsc) in CANDIDATES {
+            let candidate = Self::new(tb, ntsc);
+            let diff = (candidate.ticks_per_frame() - ticks).abs();
+            if diff < best_diff {
+                best_diff = diff;
+                best = candidate;
+            }
+        }
+        // If within 0.5% of a known broadcast rate, snap to it; otherwise compute integer fps
+        if best_diff * 200 <= best.ticks_per_frame().max(1) {
+            best
+        } else {
+            let fps = ((TICKS_PER_SECOND as f64) / (ticks as f64)).round().clamp(1.0, 240.0) as u32;
+            Self::new(fps, false)
+        }
+    }
+
     pub fn fps_f64(&self) -> f64 {
         if self.ntsc {
             (self.timebase as f64) * 1000.0 / 1001.0
@@ -105,6 +145,20 @@ impl FrameRate {
 pub fn audio_sample_ticks(sample_rate: u32) -> i64 {
     let sr = sample_rate.max(8000) as i64;
     TICKS_PER_SECOND / sr
+}
+
+/// Converts Premiere audio ticks-per-sample back to Hz (e.g. `5,292,000` -> `48000`).
+pub fn audio_sample_rate_from_ticks(ticks: i64) -> u32 {
+    if ticks <= 0 {
+        return 48_000;
+    }
+    let hz = ((TICKS_PER_SECOND as f64) / (ticks as f64)).round() as u32;
+    match hz {
+        43_900..=44_300 => 44_100,
+        47_800..=48_200 => 48_000,
+        95_500..=96_500 => 96_000,
+        other => other.clamp(8_000, 192_000),
+    }
 }
 
 #[cfg(test)]

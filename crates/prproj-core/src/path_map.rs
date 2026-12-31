@@ -126,6 +126,63 @@ pub fn to_premiere_media_path(path: &str) -> String {
     }
 }
 
+/// Converts Premiere Pro's `<ActualMediaFilePath>` / `<FilePath>` back to a standard OS path.
+/// Returns `""` for synthetic non-path generator IDs (such as `"1112293707"` for Black Video).
+pub fn from_premiere_media_path(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some(rest) = trimmed.strip_prefix("///") {
+        return format!("/{rest}");
+    }
+    if trimmed.starts_with("file://") {
+        return decode_pathurl(trimmed);
+    }
+    if is_windows_path(trimmed) || trimmed.starts_with('/') {
+        return trimmed.to_string();
+    }
+    // Synthetic Premiere generator IDs (e.g. numeric Black Video / Color Matte IDs) have no separators
+    if !trimmed.contains('/') && !trimmed.contains('\\') {
+        return String::new();
+    }
+    trimmed.to_string()
+}
+
+/// Encodes an OS file path into an FCP 7 XML `<pathurl>` (`file://localhost/...`).
+pub fn encode_pathurl(path: &str) -> String {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with("file://") {
+        return trimmed.to_string();
+    }
+    let posix = if is_windows_path(trimmed) {
+        let slashed = trimmed.replace('\\', "/");
+        if slashed.starts_with('/') {
+            slashed
+        } else {
+            format!("/{slashed}")
+        }
+    } else {
+        trimmed.to_string()
+    };
+
+    let mut encoded = String::with_capacity(posix.len() + 24);
+    encoded.push_str("file://localhost");
+    for b in posix.bytes() {
+        let safe = b.is_ascii_alphanumeric()
+            || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~' | b':');
+        if safe {
+            encoded.push(b as char);
+        } else {
+            encoded.push_str(&format!("%{b:02X}"));
+        }
+    }
+    encoded
+}
+
 /// Computes a POSIX-style relative path from `project_dir` to `media_path` when both are on the same OS style.
 pub fn compute_relative_path(project_dir: Option<&Path>, media_path: &str) -> Option<String> {
     let proj_dir = project_dir?;

@@ -170,9 +170,31 @@ function t() {
   return COPY[lang];
 }
 
+function isPrprojInput(p: string | null): boolean {
+  return !!p && p.toLowerCase().endsWith(".prproj");
+}
+
 function isSupportedTimelinePath(p: string): boolean {
   const low = p.toLowerCase();
-  return low.endsWith(".xml") || low.endsWith(".otio") || low.endsWith(".fcpxml");
+  return (
+    low.endsWith(".xml") ||
+    low.endsWith(".otio") ||
+    low.endsWith(".fcpxml") ||
+    low.endsWith(".prproj")
+  );
+}
+
+function currentConvertLabel(): string {
+  const c = t();
+  return isPrprojInput(currentInputPath) ? c.convertXmlBtn : c.convertBtn;
+}
+
+function currentBatchConvertLabel(): string {
+  const c = t();
+  const prCount = batchEntries.filter((e) => isPrprojInput(e.path)).length;
+  if (prCount === 0) return c.batchCreateBtn(batchEntries.length);
+  if (prCount === batchEntries.length) return c.batchCreateXmlBtn(batchEntries.length);
+  return c.batchConvertMixedBtn(batchEntries.length);
 }
 
 function applyLanguage() {
@@ -199,7 +221,7 @@ function applyLanguage() {
   destLabelEl.textContent = c.outputLabel;
   batchDestLabelEl.textContent = c.outputLabel;
   btnChangeOut.title = c.changeOutputTitle;
-  btnConvert.textContent = btnConvert.disabled ? c.convertingBtn : c.convertBtn;
+  btnConvert.textContent = btnConvert.disabled ? c.convertingBtn : currentConvertLabel();
   btnNew.textContent = c.newFileBtn;
   btnReveal.textContent = c.revealBtn;
   btnBatchAdd.textContent = c.batchAddMore;
@@ -395,7 +417,7 @@ function renderBatch() {
   const c = t();
   batchTitleEl.textContent = c.batchFilesCount(batchEntries.length);
   batchOutNameEl.textContent = batchOutputDir ? basename(batchOutputDir) : c.batchSameFolder;
-  btnBatchConvert.textContent = c.batchCreateBtn(batchEntries.length);
+  btnBatchConvert.textContent = currentBatchConvertLabel();
   btnBatchConvert.disabled = batchEntries.length === 0;
 
   batchListEl.innerHTML = "";
@@ -407,7 +429,8 @@ function renderBatch() {
     name.className = "batch-file";
     const inName = basename(entry.path);
     const outName = entry.outputPath ? basename(entry.outputPath) : null;
-    const defaultOutName = inName.replace(/\.[^.]+$/, "") + ".prproj";
+    const expectedExt = isPrprojInput(entry.path) ? ".xml" : ".prproj";
+    const defaultOutName = inName.replace(/\.[^.]+$/, "") + expectedExt;
     name.textContent =
       outName && outName !== defaultOutName ? `${inName} → ${outName}` : inName;
     name.title = entry.outputPath ? `${entry.path} → ${entry.outputPath}` : entry.path;
@@ -533,7 +556,7 @@ async function runBatchConvert() {
     showError(String(err));
   } finally {
     btnBatchConvert.disabled = false;
-    btnBatchConvert.textContent = t().batchCreateBtn(batchEntries.length);
+    btnBatchConvert.textContent = currentBatchConvertLabel();
   }
 }
 
@@ -561,7 +584,7 @@ async function loadXmlFile(path: string) {
     doneBar.classList.add("hidden");
     convertBar.classList.remove("hidden");
     btnConvert.disabled = false;
-    btnConvert.textContent = t().convertBtn;
+    btnConvert.textContent = currentConvertLabel();
   } catch (err) {
     showError(String(err));
   }
@@ -684,7 +707,12 @@ async function pickInputFiles(appendToBatch = false) {
   const selected = await open({
     multiple: true,
     title: t().openDialogTitle,
-    filters: [{ name: "Timeline (XML / OTIO / FCPXML)", extensions: ["xml", "otio", "fcpxml"] }],
+    filters: [
+      {
+        name: "Timeline / Premiere (XML / OTIO / FCPXML / .prproj)",
+        extensions: ["xml", "otio", "fcpxml", "prproj"],
+      },
+    ],
   });
   if (Array.isArray(selected) && selected.length > 0) {
     await handleSelectedPaths(selected, appendToBatch);
@@ -707,13 +735,17 @@ async function pickBatchOutputDir() {
 
 async function pickOutputFile() {
   if (!currentOutputPath) return;
+  const toXml = isPrprojInput(currentInputPath);
   const selected = await save({
-    title: t().saveDialogTitle,
+    title: toXml ? t().saveXmlDialogTitle : t().saveDialogTitle,
     defaultPath: currentOutputPath,
-    filters: [{ name: "Premiere Pro Project", extensions: ["prproj"] }],
+    filters: toXml
+      ? [{ name: "Final Cut Pro 7 XML (DaVinci Resolve)", extensions: ["xml"] }]
+      : [{ name: "Premiere Pro Project", extensions: ["prproj"] }],
   });
   if (selected) {
-    currentOutputPath = selected.endsWith(".prproj") ? selected : `${selected}.prproj`;
+    const ext = toXml ? ".xml" : ".prproj";
+    currentOutputPath = selected.toLowerCase().endsWith(ext) ? selected : `${selected}${ext}`;
     userPickedOutputPath = true;
     outputNameEl.textContent = basename(currentOutputPath);
     doneBar.classList.add("hidden");
@@ -748,7 +780,7 @@ async function runConvert() {
     showError(String(err));
   } finally {
     btnConvert.disabled = false;
-    btnConvert.textContent = t().convertBtn;
+    btnConvert.textContent = currentConvertLabel();
   }
 }
 

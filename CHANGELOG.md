@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Added
+- **Bidirectional Premiere Pro (`.prproj`) to DaVinci Resolve XML (`.xml`) conversion**:
+  - New `prproj_parser.rs` reads GZip-compressed or uncompressed `.prproj` files directly without Adobe Premiere Pro installed. Extracts sequences (resolution, frame rate, drop-frame, start timecode, 48 kHz audio), multi-track video/audio cuts, linked clip groups, transitions, markers, bins, still images, Motion/Opacity/Audio Volume (static and keyframed), Crop, Blend Modes, Horizontal/Vertical Flip, Speed/Reverse/`TimeRemapping`, Nested Sequences, Adjustment Layers, and decodable Premiere Captions.
+  - New `fcp7_writer.rs` serializes timelines into DaVinci Resolve-compatible Final Cut Pro 7 XML (`<xmeml version="5">`) with the same atomic overwrite protection.
+  - New `srt_writer.rs` automatically exports a sidecar UTF-8 `.srt` subtitle file alongside `.xml` when Premiere captions are decoded.
+  - Explicit warnings for unsupported Premiere-only effects, non-standard transitions, and synthetic generators (`Black Video`, `Color Matte`, `Graphic`) so nothing drops silently.
+- **Automatic direction detection in Desktop App and CLI**:
+  - Dropping `.xml`, `.otio`, or `.fcpxml` outputs `.prproj`; dropping `.prproj` previews the Premiere timeline and outputs Resolve-ready `.xml` (both single and batch queues supported).
+- **Updated visual assets**: Added `.prproj` to `.xml` conversion demo GIF (`docs/xml2pr-prproj-to-xml-demo.gif`) and updated desktop preview (`docs/app-preview-v4.png`).
+
 ## [0.3.1] - 2026-12-30
 
 ### Fixed
@@ -60,7 +72,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tauri 2 desktop application for macOS and Windows with English and Turkish UI, proportional miniature timeline preview, and media path remapping settings.
 - GitHub Actions CI and multi-platform release workflows.
 
-[Unreleased]: https://github.com/therealberkk/XML2Pr/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/therealberkk/XML2Pr/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/therealberkk/XML2Pr/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/therealberkk/XML2Pr/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/therealberkk/XML2Pr/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/therealberkk/XML2Pr/compare/v0.1.0...v0.2.0

@@ -21,12 +21,14 @@ export interface Copy {
   outputLabel: string;
   changeOutputTitle: string;
   convertBtn: string;
+  convertXmlBtn: string;
   convertingBtn: string;
   newFileBtn: string;
   revealBtn: string;
   openDialogTitle: string;
   openFolderTitle: string;
   saveDialogTitle: string;
+  saveXmlDialogTitle: string;
   invalidDropError: string;
   timelineAria: string;
   sequencesAria: string;
@@ -35,6 +37,8 @@ export interface Copy {
   batchSameFolder: string;
   batchReady: string;
   batchCreateBtn: (n: number) => string;
+  batchCreateXmlBtn: (n: number) => string;
+  batchConvertMixedBtn: (n: number) => string;
   batchFilesCount: (n: number) => string;
   batchWarnCount: (n: number) => string;
   batchOfflineCount: (n: number) => string;
@@ -49,9 +53,9 @@ export interface Copy {
 
 export const COPY: Record<Lang, Copy> = {
   en: {
-    dropHeading: "Drop XML, OTIO or FCPXML",
+    dropHeading: "Drop XML, OTIO, FCPXML or .prproj",
     dropSub: "single or multiple files · click to choose",
-    dropAria: "Drop or choose one or more XML, OTIO, or FCPXML files",
+    dropAria: "Drop or choose one or more XML, OTIO, FCPXML, or Premiere Pro (.prproj) files",
     settingsAria: "Settings",
     settingsTitle: "Settings",
     languageLabel: "Language",
@@ -70,13 +74,15 @@ export const COPY: Record<Lang, Copy> = {
     outputLabel: "Output",
     changeOutputTitle: "Change output location",
     convertBtn: "Create .prproj",
+    convertXmlBtn: "Create .xml",
     convertingBtn: "Creating…",
     newFileBtn: "New file",
     revealBtn: "Show in Folder",
-    openDialogTitle: "Choose XML, OTIO or FCPXML files",
+    openDialogTitle: "Choose XML, OTIO, FCPXML or .prproj files",
     openFolderTitle: "Choose output folder",
     saveDialogTitle: "Save .prproj",
-    invalidDropError: "Drop FCP 7 XML (.xml), OpenTimelineIO (.otio), or FCPXML (.fcpxml) files.",
+    saveXmlDialogTitle: "Save Resolve XML (.xml)",
+    invalidDropError: "Drop FCP 7 XML (.xml), OpenTimelineIO (.otio), FCPXML (.fcpxml), or Premiere Pro (.prproj) files.",
     timelineAria: "Timeline preview",
     sequencesAria: "Sequences",
     batchAddMore: "Add",
@@ -84,6 +90,8 @@ export const COPY: Record<Lang, Copy> = {
     batchSameFolder: "Same folder as source",
     batchReady: "Ready",
     batchCreateBtn: (n) => `Create ${n} .prproj`,
+    batchCreateXmlBtn: (n) => `Create ${n} .xml`,
+    batchConvertMixedBtn: (n) => `Convert ${n} files`,
     batchFilesCount: (n) => `${n} files`,
     batchWarnCount: (n) => (n === 1 ? "1 warning" : `${n} warnings`),
     batchOfflineCount: (n) => `${n} offline`,
@@ -99,9 +107,9 @@ export const COPY: Record<Lang, Copy> = {
         : `${n} media files not found on this disk (check path remapping in Settings if needed).`,
   },
   tr: {
-    dropHeading: "XML, OTIO veya FCPXML bırak",
+    dropHeading: "XML, OTIO, FCPXML veya .prproj bırak",
     dropSub: "tek veya çoklu dosya · seçmek için tıkla",
-    dropAria: "Bir veya birden fazla XML, OTIO ya da FCPXML dosyası seç veya sürükle",
+    dropAria: "Bir veya birden fazla XML, OTIO, FCPXML ya da Premiere Pro (.prproj) dosyası seç veya sürükle",
     settingsAria: "Ayarlar",
     settingsTitle: "Ayarlar",
     languageLabel: "Dil",
@@ -120,13 +128,15 @@ export const COPY: Record<Lang, Copy> = {
     outputLabel: "Çıktı",
     changeOutputTitle: "Kayıt konumunu değiştir",
     convertBtn: ".prproj Oluştur",
+    convertXmlBtn: ".xml Oluştur",
     convertingBtn: "Oluşturuluyor…",
     newFileBtn: "Yeni dosya",
     revealBtn: "Klasörde Göster",
-    openDialogTitle: "XML, OTIO veya FCPXML Seç",
+    openDialogTitle: "XML, OTIO, FCPXML veya .prproj Seç",
     openFolderTitle: "Çıkış klasörü seç",
     saveDialogTitle: ".prproj Kaydet",
-    invalidDropError: "FCP 7 XML (.xml), OpenTimelineIO (.otio) veya FCPXML (.fcpxml) dosyası bırakın.",
+    saveXmlDialogTitle: "Resolve XML (.xml) Kaydet",
+    invalidDropError: "FCP 7 XML (.xml), OpenTimelineIO (.otio), FCPXML (.fcpxml) veya Premiere Pro (.prproj) dosyası bırakın.",
     timelineAria: "Zaman çizelgesi önizlemesi",
     sequencesAria: "Sekanslar",
     batchAddMore: "Ekle",
@@ -134,6 +144,8 @@ export const COPY: Record<Lang, Copy> = {
     batchSameFolder: "Kaynakla aynı klasör",
     batchReady: "Hazır",
     batchCreateBtn: (n) => `${n} .prproj Oluştur`,
+    batchCreateXmlBtn: (n) => `${n} .xml Oluştur`,
+    batchConvertMixedBtn: (n) => `${n} Dosyayı Dönüştür`,
     batchFilesCount: (n) => `${n} dosya`,
     batchWarnCount: (n) => `${n} uyarı`,
     batchOfflineCount: (n) => `${n} offline`,

@@ -2,9 +2,9 @@
 
 # XML2Pr
 
-**Timeline dosyalarını yerel Premiere Pro projelerine dönüştürün.**
+**Premiere Pro ve DaVinci Resolve için çift yönlü timeline dönüştürücü.**
 
-DaVinci Resolve XML, OpenTimelineIO ve FCPXML için ücretsiz, açık kaynak masaüstü uygulaması ve CLI. Tamamen offline. Adobe kurulumu gerektirmez.
+DaVinci Resolve XML, OpenTimelineIO ve FCPXML dosyalarını yerel `.prproj` projelerine, `.prproj` projelerini de Resolve uyumlu FCP 7 XML (`.xml`) dosyalarına dönüştüren ücretsiz, açık kaynak masaüstü uygulaması ve CLI. Tamamen offline. Adobe kurulumu gerektirmez.
 
 [English](README.md) · **Türkçe**
 
@@ -25,7 +25,7 @@ DaVinci Resolve XML, OpenTimelineIO ve FCPXML için ücretsiz, açık kaynak mas
 
 <br />
 
-<img src="docs/app-preview-v3.png" alt="Sürükle bırak alanı ve orantılı mini timeline önizlemesi ile XML2Pr masaüstü uygulaması" width="100%" />
+<img src="docs/app-preview-v4.png" alt="Sürükle bırak alanı ve orantılı mini timeline önizlemesi ile XML2Pr masaüstü uygulaması" width="100%" />
 
 </div>
 
@@ -33,9 +33,9 @@ DaVinci Resolve XML, OpenTimelineIO ve FCPXML için ücretsiz, açık kaynak mas
 
 ## Kullanım Önizlemesi
 
-<div align="center">
-<img src="docs/xml2pr-batch-demo-v3.gif" alt=".xml, .otio ve .fcpxml dosyalarını aynı anda .prproj projesine çeviren ve Finder'da gösteren XML2Pr toplu dönüştürme akışı" width="700" />
-</div>
+| Toplu Timeline → Premiere Pro (`.xml`, `.otio`, `.fcpxml` → `.prproj`) | Premiere Pro → DaVinci Resolve (`.prproj` → `.xml`) |
+| :---: | :---: |
+| <img src="docs/xml2pr-batch-demo-v3.gif" alt=".xml, .otio ve .fcpxml dosyalarını aynı anda .prproj projesine çeviren ve Finder'da gösteren XML2Pr toplu dönüştürme akışı" width="100%" /> | <img src="docs/xml2pr-prproj-to-xml-demo.gif" alt="Premiere Pro .prproj dosyasını önizleyip DaVinci Resolve FCP 7 XML çıktısına dönüştüren XML2Pr ters akışı" width="100%" /> |
 
 ### Timeline Karşılaştırması (DaVinci Resolve → Premiere Pro)
 
@@ -47,21 +47,24 @@ DaVinci Resolve XML, OpenTimelineIO ve FCPXML için ücretsiz, açık kaynak mas
 
 ## Genel Bakış
 
-XML2Pr, kurgu değişim dosyalarından (`.xml`, `.otio`, `.fcpxml`) ve eşleştirilmiş SubRip altyazılarından (`.srt`) doğrudan GZip sıkıştırmalı yerel Adobe Premiere Pro proje dosyaları (`.prproj`) üretir. Adobe yazılımı, internet bağlantısı veya bulut yüklemesi gerektirmeden tamamen bilgisayarınızda çalışır.
+XML2Pr her iki yönde de Adobe yazılımı, internet bağlantısı veya bulut yüklemesi olmadan tamamen bilgisayarınızda çalışır:
 
-DaVinci Resolve'da kurgu yapıp müşteriye düzenlenebilir `.prproj` teslim eden freelance editörler, macOS ve Windows iş istasyonları arasında farklı disk yollarıyla proje paylaşan ekipler ve timeline dönüşümünü CLI üzerinden otomatikleştiren geliştiriciler için tasarlanmıştır. Üretilen her dosya, sıkıştırılmadan önce dahili XML nesne grafiği bütünlük kontrolünden (`ObjectID`/`ObjectRef` ve `ObjectUID`/`ObjectURef`) geçer.
+- **Premiere Pro'ya (`.xml`, `.otio`, `.fcpxml` + `.srt` → `.prproj`):** DaVinci Resolve veya diğer kurgu değişim çıktılarından doğrudan doğrulanmış GZip sıkıştırmalı yerel Adobe Premiere Pro proje dosyası üretir.
+- **Premiere Pro'dan (`.prproj` → `.xml` + `.srt`):** Müşteriden gelen `.prproj` dosyalarını doğrudan okuyup DaVinci Resolve uyumlu FCP 7 XML (`<xmeml version="5">`) çıktısına çevirir; çözülebilen Premiere altyazıları varsa yanına otomatik UTF-8 `.srt` yazar.
+
+Üretilen her `.prproj`, sıkıştırılmadan önce dahili XML nesne grafiği bütünlük kontrolünden (`ObjectID`/`ObjectRef` ve `ObjectUID`/`ObjectURef`) geçer ve atomik üzerine yazma koruması mevcut proje dosyalarının kazara ezilmesini engeller.
 
 ---
 
 ## Temel Özellikler
 
-- **Çoklu timeline girişi:** FCP 7 XML (`.xml` v4/v5), OpenTimelineIO (`Resolve_OTIO` üst verili `.otio`) ve Final Cut Pro X XML (`.fcpxml`) formatlarını otomatik algılar.
-- **Kesmelerin ötesinde kurgu aktarımı:** Çoklu video/ses kanalları, bağlı klipler, Cross Dissolve ve Constant Power geçişleri, video/ses keyframe'leri, Easy Ease eğrileri, crop, blend mode, flip, speed ramp, freeze frame, adjustment layer, nested compound clip, marker, bin ve klip etiketlerini aktarır.
+- **Otomatik çift yönlü algılama:** `.xml`, `.otio` veya `.fcpxml` bırakınca `.prproj` üretir; `.prproj` bırakınca sekansları önizleyip Resolve uyumlu `.xml` çıktısı oluşturur.
+- **Kesmelerin ötesinde kurgu aktarımı:** Çoklu video/ses kanalları, bağlı klipler, Cross Dissolve ve Constant Power geçişleri, video/ses keyframe'leri, Easy Ease eğrileri, crop, blend mode, flip, speed ramp, freeze frame, adjustment layer, nested sequence, marker, bin ve klip etiketlerini aktarır.
 - **Kesin Premiere zaman tabanı:** Premiere Pro'nun `254.016.000.000` tick/saniye tam sayı aritmetiğiyle 23.976, 24, 25, 29.97 DF/NDF, 30, 50, 59.94 DF/NDF ve 60 fps ile 48 kHz ses hizalamasını hesaplar.
-- **Masaüstü uygulaması ve CLI:** Orantılı mini timeline önizlemesi ve sürükle-bırak toplu dönüştürme kuyruğu sunan hafif yerel Tauri 2 uygulaması (İngilizce/Türkçe) ile bağımsız `xml2pr` CLI ikili dosyası.
-- **Platformlar arası yol eşleme ve eksik medya kontrolü:** Klasör öneklerini otomatik dönüştürür (örn. `/Volumes/Musteri` → `D:\Musteri`) ve teslim öncesi diskte bulunmayan yerel dosyaları raporlar.
+- **Masaüstü uygulaması ve CLI:** Orantılı mini timeline önizlemesi ve dosya bazlı uyarı bildirimli toplu dönüştürme kuyruğu sunan hafif yerel Tauri 2 uygulaması (İngilizce/Türkçe) ile bağımsız `xml2pr` CLI ikili dosyası.
+- **Platformlar arası yol eşleme, eksik medya kontrolü ve üzerine yazma koruması:** Klasör öneklerini klasör sınırına uyarak dönüştürür (örn. `/Volumes/Musteri` → `D:\Musteri`), eksik yerel medyaları teslim öncesi raporlar ve mevcut `.prproj`/`.xml` dosyalarını kazara ezilmeye karşı korur.
 
-### `.srt` Dosyasından Yerel Premiere Pro Captions Kanalı
+### Yerel Premiere Pro Captions (`.srt` ↔ Captions Kanalı)
 
 Herhangi bir timeline dosyasıyla birlikte bir SubRip altyazı dosyası eşleştirerek tam UTF-8 destekli, düzenlenebilir yerel Premiere Pro captions kanalı (`CaptionDataClipTrack`) oluşturabilirsiniz:
 
@@ -73,6 +76,7 @@ timeline.srt
 
 - Aynı klasördeki eş isimli `<dosya>.srt` dosyası masaüstü uygulamasında ve CLI'da otomatik algılanır; CLI'da `--srt` ile de açıkça belirtilebilir.
 - `.srt` dosyaları bir timeline girişiyle (`.xml`, `.otio` veya `.fcpxml`) eşleştirilerek kullanılır; tek başına timeline girişi değildir.
+- `.prproj` → `.xml` dönüşümünde çözülebilen Premiere altyazıları otomatik olarak XML yanına UTF-8 `.srt` olarak çıkarılır.
 - Altyazılar Premiere Pro'nun varsayılan caption stilini kullanır; özel font, renk veya konum stilleri taşınmaz.
 
 > [!TIP]
@@ -97,9 +101,16 @@ Masaüstü kurulum dosyaları adlarında sürüm numarası taşıdığı için a
 
 ## Hızlı Başlangıç
 
+### Resolve / Kurgu Dosyası → Premiere Pro (`.prproj`)
+
 1. **DaVinci Resolve'dan dışa aktarın** (Deliver sayfasından render almanız gerekmez): timeline açıkken **File -> Export -> Timeline...** (macOS `Shift + Cmd + O`, Windows `Shift + Ctrl + O`) menüsünden **OpenTimelineIO (`.otio`)** (Compound Clip varsa önerilir) veya **FCP 7 XML Files (`.xml`)** olarak kaydedin.
 2. **İsteğe bağlı altyazı:** **File -> Export -> Subtitle... (`.srt`)** ile aynı klasöre aynı dosya adıyla kaydedin.
 3. **XML2Pr ile dönüştürün:** bir veya birden fazla `.xml`, `.otio` ya da `.fcpxml` dosyasını pencereye bırakın, mini timeline önizlemesini veya kuyruğu kontrol edip **`.prproj` Oluştur** butonuna basın.
+
+### Premiere Pro (`.prproj`) → DaVinci Resolve (`.xml`)
+
+1. `.prproj` dosyasını XML2Pr penceresine bırakın; sekansları, kanal düzenini ve varsa desteklenmeyen efekt uyarılarını inceleyip **`.xml` Oluştur** butonuna basın.
+2. DaVinci Resolve'da **File -> Import -> Timeline...** (macOS `Shift + Cmd + I`, Windows `Shift + Ctrl + I`) ile üretilen `.xml` dosyasını içe aktarın.
 
 Masaüstü uygulamasında sağ üstteki **Ayarlar** ikonundan dili (**English** / **Türkçe**) değiştirebilir ve kalıcı **Medya yolu eşleme** kuralları (`Kaynak klasör` -> `Hedef klasör`) tanımlayabilirsiniz.
 
@@ -108,22 +119,25 @@ Masaüstü uygulamasında sağ üstteki **Ayarlar** ikonundan dili (**English** 
 ## CLI
 
 ```bash
-# Tek dosya dönüştürme (giriş dosyasının yanına <giriş>.prproj yazar)
+# Timeline dosyasını Premiere Pro'ya çevirme (girişin yanına .prproj yazar)
 xml2pr timeline.otio
+
+# Premiere Pro projesini Resolve uyumlu FCP 7 XML'e (.xml) çevirme
+xml2pr musteri_kurgu.prproj
 
 # Özel çıkış yolu ve eşleştirilmiş .srt altyazı
 xml2pr timeline.otio --srt altyazi.srt -o teslim/rough_cut.prproj
 
 # Birden fazla dosyayı veya tüm klasörü çıkış klasörüne toplu dönüştürme
 xml2pr roughcut.xml nested_ramp.otio cut.fcpxml -o teslim/
-xml2pr ./resolve_exportlari -o ./premiere_projeleri
+xml2pr ./premiere_projeleri -o ./resolve_xmlleri
 
 # macOS yollarını Windows sürücü harflerine eşleme (tekrarlanabilir)
 xml2pr timeline.otio -o teslim/rough_cut.prproj \
   --map-path "/Volumes/MusteriDisk=D:\MusteriDisk"
 
-# Dosya yazmadan timeline özetini ve eksik medya yollarını JSON olarak inceleme
-xml2pr timeline.otio --inspect --json
+# Dosya yazmadan timeline özetini, uyarıları ve eksik medya yollarını JSON olarak inceleme
+xml2pr musteri_kurgu.prproj --inspect --json
 ```
 
 <details>
@@ -131,13 +145,13 @@ xml2pr timeline.otio --inspect --json
 
 | Bayrak | Açıklama |
 | :--- | :--- |
-| `<INPUTS>...` | Bir veya daha fazla `.xml`, `.otio`, `.fcpxml` dosyası ya da bu dosyaları içeren klasörler |
-| `-o, --output <OUTPUT>` | Tek girişte `.prproj` çıkış dosyası, toplu modda çıkış klasörü |
+| `<INPUTS>...` | Bir veya daha fazla `.xml`, `.otio`, `.fcpxml`, `.prproj` dosyası ya da bu dosyaları içeren klasörler |
+| `-o, --output <OUTPUT>` | Tek girişte çıkış dosyası, toplu modda çıkış klasörü |
 | `--srt <FILE>` | Premiere Captions kanalı olarak gömülecek isteğe bağlı `.srt` altyazı dosyası |
-| `--map-path <FROM=TO>` | Medya yolları için önek değiştirme kuralı (birden fazla kez kullanılabilir) |
-| `--schema-version <N>` | İç `<Project Version="...">` şema numarası (varsayılan: `46`) |
+| `--map-path <FROM=TO>` | Medya yolları için klasör sınırına duyarlı önek değiştirme kuralı (tekrarlanabilir) |
+| `--schema-version <N>` | `.prproj` yazarken iç `<Project Version="...">` şema numarası (varsayılan: `46`) |
 | `--inspect` | Çıkış dosyası yazmadan timeline bilgilerini ayrıştırıp raporlar |
-| `-f, --force` | Mevcut `.prproj` dosyalarını reddetmek yerine üzerine yazar |
+| `-f, --force` | Mevcut çıkış dosyalarını reddetmek yerine üzerine yazar |
 | `--json` | Dönüşüm veya inceleme raporunu JSON formatında yazdırır |
 | `-V, --version` | CLI sürümünü yazdırır |
 
@@ -147,49 +161,50 @@ xml2pr timeline.otio --inspect --json
 
 ## Uyumluluk
 
-Geliştirme durumu ve doğrulama durumu ayrı sütunlarda belirtilmiştir. Dahili XML grafik doğrulaması dosya yapısının bütünlüğünü kontrol eder; Premiere Pro içindeki görsel veya zamansal doğruluğu tek başına kanıtlamaz. Yalnızca Adobe Premiere Pro içinde bizzat test edilmiş özellikler **Doğrulandı** olarak işaretlenmiştir.
+Geliştirme durumu ve doğrulama durumu ayrı sütunlarda belirtilmiştir. Dahili XML grafik doğrulaması dosya yapısının bütünlüğünü kontrol eder; bir NLE içindeki görsel veya zamansal doğruluğu tek başına kanıtlamaz. Yalnızca Adobe Premiere Pro veya DaVinci Resolve içinde bizzat test edilmiş özellikler **Doğrulandı** olarak işaretlenmiştir.
 
 - **Destek:** `Destekleniyor` · `Kısmi` · `Formata bağlı` · `Desteklenmiyor`
-- **Doğrulama:** `Doğrulandı` (Premiere Pro `27.0.1` içinde manuel test edildi) · `Yalnızca otomatik test` (`prproj-core` testleriyle kapsanır, Premiere Pro'da manuel test edilmedi) · `Geliştirildi` (kaynak kodda mevcut, özel otomatik veya manuel doğrulama yok) · `Yok`
+- **Doğrulama:** `Doğrulandı` (Premiere Pro `27.0.1` veya DaVinci Resolve `21.2.2` içinde manuel test edildi) · `Yalnızca otomatik test` (`prproj-core` testleriyle kapsanır, NLE içinde manuel test edilmedi) · `Geliştirildi` (kaynak kodda mevcut, özel otomatik veya manuel doğrulama yok) · `Yok`
 
 | Özellik | Destek | Doğrulama | Notlar |
 | :--- | :--- | :--- | :--- |
+| Premiere Pro `.prproj` → Resolve `.xml` | Destekleniyor | Doğrulandı | Çoklu sekans, çoklu kanal kesmeler, geçişler, sabit görseller ve uyarılar DaVinci Resolve `21.2.2` içine aktarılarak doğrulandı |
 | Çoklu video ve ses kanalları (`V1..Vn`, `A1..An`) | Destekleniyor | Doğrulandı | Kesmeler, boşluklar ve in/out noktaları doğrulandı; devre dışı klipler ve kanal kilidi/mute geliştirildi |
 | Kare hızları (23.976, 24, 25, 29.97 DF/NDF, 30, 50, 59.94 DF, 60 fps) | Destekleniyor | Doğrulandı | 10 sekanslı paketle doğrulandı (`59.94 NDF` yalnızca otomatik test) |
 | Çözünürlükler (1080p, 4K UHD, 9:16 Dikey, özel) | Destekleniyor | Doğrulandı | Sekans format özelliklerinden korunur |
-| Bağlı (linked) video ve ses klipleri | Destekleniyor | Doğrulandı | `.xml` ve Resolve `.otio` için `<Link>` grupları doğrulandı (`.fcpxml` yalnızca otomatik test) |
+| Bağlı (linked) video ve ses klipleri | Destekleniyor | Doğrulandı | `.xml`, Resolve `.otio` ve `.prproj` için `<Link>` grupları korunur (`.fcpxml` yalnızca otomatik test) |
 | Stereo ve mono ses kanalları | Destekleniyor | Doğrulandı | Tek kanal stereo, split-stereo bağlantıları ve stereo kanalda mono klipler |
 | Klip ses seviyeleri (dB) ve volume keyframe'leri | Destekleniyor | Doğrulandı | Premiere'in +15 dB headroom ölçeğine (`0 dB = 0.177828`) uyarlanır |
 | Ses geçişleri (`Cmd+D` Constant Power) | Destekleniyor | Doğrulandı | `Constant Power` doğrulandı; `Constant Gain` ve `Exponential Fade` geliştirildi |
-| Video Cross Dissolve geçişleri | Destekleniyor | Doğrulandı | FCP 7 XML `-1` geçiş sınırlarını çözer; dissolve dışı geçişler uyarı ile düşer |
-| Position, Scale, Rotation, Anchor Point, Opacity | Destekleniyor | Doğrulandı | `.xml` ve `.otio`'da sabit ve keyframe'li; `.fcpxml`'de yalnızca sabit (yalnızca otomatik test) |
+| Video Cross Dissolve geçişleri | Destekleniyor | Doğrulandı | FCP 7 XML `-1` geçiş sınırlarını çözer; dissolve dışı geçişler `.xml`, `.otio`, `.fcpxml` ve `.prproj`'da `TRANSITION_FALLBACK` uyarısı üretir |
+| Position, Scale, Rotation, Anchor Point, Opacity | Destekleniyor | Doğrulandı | `.xml`, `.otio` ve `.prproj`'da sabit ve keyframe'li; `.fcpxml`'de yalnızca sabit (yalnızca otomatik test) |
 | Bezier / Easy Ease keyframe eğrileri | Kısmi | Doğrulandı | Resolve `<inbez>`/`<outbez>` ve OTIO `InBez`/`OutBez` noktalarını tekdüze `%33.3` Easy Ease olarak eşler; özel teğet kolları yaklaşık aktarılır |
-| Crop (`Left`, `Top`, `Right`, `Bottom`) | Destekleniyor | Doğrulandı | `.xml`, `.otio` ve `.fcpxml` üzerinden `AE.ADBE AECrop` efektine eşlenir |
+| Crop (`Left`, `Top`, `Right`, `Bottom`) | Destekleniyor | Doğrulandı | `.xml`, `.otio`, `.fcpxml` ve `.prproj` üzerinden `AE.ADBE AECrop` ile eşlenir |
 | Speed Ramp (değişken Time Remapping) | Kısmi | Doğrulandı | Doğrusal hız segmentleri `<TimeRemapping>` ile aktarılır; kavisli rampa kolları korunmaz |
 | Freeze Frame (Frame Hold) | Destekleniyor | Doğrulandı | `<TimeRemapping>` sabit kare eğrisiyle aktarılır (+1.000.000 kareye kadar uzatılabilir) |
 | Sabit hız değişimi ve ters oynatma (reverse) | Destekleniyor | Doğrulandı | `<PlaybackSpeed>` ve `<Reverse>` uygular |
-| Nested / Compound Clip | Formata bağlı | Doğrulandı (`.otio`) | Resolve `.otio` (`Stack.1`) Nested Sequence olarak doğrulandı; FCP 7 XML `<sequence>` ve `.fcpxml` `<ref-clip>` yalnızca otomatik test; Resolve FCP 7 XML içeriği boşaltır |
-| Altyazı (`.srt`) → Captions kanalı | Kısmi | Doğrulandı | UTF-8 destekli yerel `CaptionDataClipTrack` doğrulandı; yalnızca Premiere varsayılan stili kullanılır |
-| Sekans/klip marker'ları ve Bin klasörleri | Destekleniyor | Doğrulandı | `DVAMarker` notları ve `.xml` bin hiyerarşisi korunur |
+| Nested / Compound Clip | Formata bağlı | Doğrulandı (`.otio`) | Resolve `.otio` (`Stack.1`) Nested Sequence olarak doğrulandı; FCP 7 XML `<sequence>`, `.prproj` `SequenceSource` ve `.fcpxml` `<ref-clip>` yalnızca otomatik test; Resolve FCP 7 XML içeriği boşaltır |
+| Altyazı (`.srt`) ↔ Captions kanalı | Kısmi | Doğrulandı | UTF-8 destekli yerel `CaptionDataClipTrack` doğrulandı; ters `.prproj` → `.srt` çıkarımı yalnızca otomatik test; varsayılan Premiere stili kullanılır |
+| Sekans/klip marker'ları ve Bin klasörleri | Destekleniyor | Doğrulandı | `DVAMarker` notları ve bin hiyerarşisi korunur |
 | Blend Mode (`Screen`, `Multiply`, `Overlay` vb.) | Destekleniyor | Yalnızca otomatik test | `AE.ADBE Opacity` Blend Mode enum değerlerine eşlenir |
 | Horizontal ve Vertical Flip | Destekleniyor | Yalnızca otomatik test | `AE.ADBE Horizontal Flip` ve `AE.ADBE Vertical Flip` olarak aktarılır |
-| Adjustment Clip | Destekleniyor | Yalnızca otomatik test | Sentetik Premiere `Adjustment Layer` öğesine dönüştürülür (`.xml` ve `.otio`) |
-| Klip etiket renkleri | Destekleniyor | Yalnızca otomatik test | Premiere `BE.Prefs.LabelColors` eşlemelerine aktarılır |
+| Adjustment Clip | Destekleniyor | Yalnızca otomatik test | Resolve Adjustment Clip ve Premiere `Adjustment Layer` arasında dönüştürülür |
+| Klip etiket renkleri | Destekleniyor | Yalnızca otomatik test | Premiere `BE.Prefs.LabelColors` eşlemeleriyle aktarılır |
 | Audio Pan | Kısmi | Yalnızca otomatik test | Tüm kliplerde ortak pan varsa kanal dengesine (`Balance`) uyarıyla uygulanır; karışık pan içeren kanallar uyarıyla merkezde (`0.00`) bırakılır |
 | Final Cut Pro X XML (`.fcpxml`) | Kısmi | Yalnızca otomatik test | Sabit transform, crop, blend, volume, bağlı kanallar, video geçişleri, `<ref-clip>`, `<timeMap>`; keyframe animasyonları ve ses geçişleri henüz ayrıştırılmaz |
-| Renk düzenleme (LUT, Resolve Color node'ları) | Desteklenmiyor | Yok | Resolve XML veya OTIO tarafından dışa aktarılmaz |
-| Fusion kompozisyonları, Text+, stilize başlıklar | Desteklenmiyor | Yok | Gerekirse teslim öncesi render alınmalıdır |
-| Ses efektleri (Reverb, EQ, Compressor, VST/AU) | Desteklenmiyor | Yok | Resolve XML veya OTIO tarafından dışa aktarılmaz; gerekirse ses stem (`.wav`) alınmalıdır |
-| Optical Flow ve 3. parti video plugin'leri | Desteklenmiyor | Yok | Dönüşüm uyarısıyla atlanır |
+| Renk düzenleme (Lumetri, LUT, Resolve Color node'ları) | Desteklenmiyor | Yok | `.prproj` içinde tespit edildiğinde uyarı verilerek atlanır |
+| Essential Graphics, Fusion kompozisyonları, Text+, sentetik öğeler | Desteklenmiyor | Yok | Premiere `Graphic`, `Black Video` ve `Color Matte` öğeleri uyarıyla atlanır; gerekirse önceden render alınmalıdır |
+| Ses efektleri (Reverb, EQ, Compressor, VST/AU) | Desteklenmiyor | Yok | Uyarıyla atlanır; gerekirse ses stem (`.wav`) alınmalıdır |
+| Optical Flow ve 3. parti video plugin'leri | Desteklenmiyor | Yok | Açık dönüşüm uyarısıyla atlanır |
 
 ---
 
 ## Bilinen Kısıtlamalar
 
 - **Resolve FCP 7 XML Compound Clip kısıtı:** DaVinci Resolve'un kendi XML dışa aktarım kısıtıdır. Timeline'da Compound Clip varsa Resolve'dan `.otio` alın.
-- **Özel ses, renk ve Fusion efektleri taşınmaz:** Fairlight plugin'leri (Reverb, EQ, Dynamics), VST/AU durumları, Color sayfası düzenlemeleri ve Fusion grafikleri Resolve XML veya OTIO çıktılarında yer almaz.
+- **Özel ses, renk ve grafik efektleri taşınmaz:** Lumetri Color, Essential Graphics (`.mogrt`), Fairlight plugin'leri, VST/AU durumları, Color sayfası düzenlemeleri, Fusion grafikleri ve 3. parti plugin'ler (örn. Film Impact) NLE'ler arasında taşınmaz; XML2Pr atlanan efektler ve sentetik Premiere öğeleri için açık uyarı üretir.
 - **FCPXML kapsamı:** `fcpxml_parser.rs` şu an sabit transform/crop/blend/volume değerlerini, bağlı kanalları, video geçişlerini, `<ref-clip>` compound clip'leri ve `<timeMap>` öğelerini ayrıştırır. FCPXML keyframe animasyonları ve ses geçişleri henüz desteklenmemektedir; gerçek Final Cut Pro çıktılarıyla manuel test yapılmamıştır.
-- **Yaklaşık eğriler ve kanal bazlı pan:** Yumuşatılmış keyframe'ler özel teğet hızları yerine tekdüze `%33.3` Easy Ease kullanır, kavisli speed ramp kolları taşınmaz ve klip pan değerleri ilgili ses kanalının dengesine uygulanır.
+- **Yaklaşık eğriler ve kanal bazlı pan:** Yumuşatılmış keyframe'ler özel teğet hızları yerine tekdüze `%33.3` Easy Ease kullanır, kavisli speed ramp kolları taşınmaz ve aynı kanalda karışık pan değerleri varsa kanal merkezde bırakılıp uyarı verilir.
 - **Eski ve gelecekteki Premiere Pro sürümleri:** Üretilen `.prproj` dosyaları varsayılan olarak `Version="46"` (Premiere Pro 2027) şemasını hedefler. Daha eski sürümler yüksek şema numaralı dosyaları açmaz (CLI'da deneme amaçlı `--schema-version` bulunur ancak eski sürümler test edilmemiştir). Gelecekteki Adobe format değişiklikleriyle uyumluluk garanti edilemez.
 - **Windows doğrulaması ve kod imzalama:** Windows paketleri CI ortamında derlenir ancak Windows üzerinde kurulu Premiere Pro ile manuel test edilmemiştir. Yayın dosyaları kod imzalı değildir.
 
@@ -199,7 +214,7 @@ Geliştirme durumu ve doğrulama durumu ayrı sütunlarda belirtilmiştir. Dahil
 
 | Yazılım | Sürüm | Platform | Doğrulama Kapsamı |
 | :--- | :--- | :--- | :--- |
-| DaVinci Resolve | `21.2.2` | macOS (Apple Silicon) | FCP 7 XML v5 ve OpenTimelineIO (`.otio`) çıktıları |
+| DaVinci Resolve | `21.2.2` | macOS (Apple Silicon) | FCP 7 XML v5 ve OpenTimelineIO (`.otio`) dışa aktarımları ile `.prproj` → `.xml` çıktılarının `File -> Import -> Timeline...` ile içe aktarımı |
 | Adobe Premiere Pro | `2027` (`27.0.1`, build `27.0.1.7`, şema `Version="46"`) | macOS (Apple Silicon) | Üretilen `.prproj` dosyaları uyarısız açıldı; rough cut, 10 sekanslı çoklu FPS paketi, video/ses keyframe'leri, Easy Ease, crop, speed ramp, freeze frame, `.otio` nested clip, Constant Power crossfade ve Türkçe UTF-8 `.srt` altyazıları manuel doğrulandı |
 | Windows Masaüstü & CLI | CI derlemesi (`windows-latest`, x64) | Windows x64 | GitHub Actions üzerinde derlenip paketlendi; Windows Premiere Pro üzerinde henüz manuel doğrulanmadı |
 
@@ -209,7 +224,7 @@ Geliştirme durumu ve doğrulama durumu ayrı sütunlarda belirtilmiştir. Dahil
 <details>
 <summary>Gerçek Proje Dönüşüm Örnekleri (Dahili Test Dosyaları)</summary>
 
-Aşağıdaki temizlenmiş iki test dosyası `fixtures/resolve_xml/` klasöründe bulunur ve otomatik testlerle doğrulanır:
+Aşağıdaki temizlenmiş iki test dosyası `fixtures/resolve_xml/` klasöründe bulunur ve otomatik testlerle (`.xml` → `.prproj` → `.xml` tam tur testleri dahil) doğrulanır:
 
 1. **Çok Kanallı Rough Cut (`02_resolve_roughcut.xml`)** (DaVinci Resolve `21.2.2`, `1920x1080` @ `30 fps`):
    - 3 video kanalı (`V1` bağlı kesmeler + Resolve `-1` Cross Dissolve, `V2`/`V3` B-roll), 3 ses kanalı (`A1` bağlı stereo, `A2` stereo kanalda mono dış ses, `A3` kesilmiş stereo müzik), 4 medya dosyası.
@@ -228,29 +243,30 @@ Aşağıdaki temizlenmiş iki test dosyası `fixtures/resolve_xml/` klasöründe
 
 ## Teknik Mimari
 
-XML2Pr; tüm ayrıştırma, ortak timeline modeli, `.prproj` serileştirme ve yapısal grafik doğrulama adımlarını arayüzsüz bir Rust çekirdeğinde (`prproj-core`) izole eder.
+XML2Pr; tüm ayrıştırma, ortak timeline modeli, serileştirme ve yapısal grafik doğrulama adımlarını arayüzsüz bir Rust çekirdeğinde (`prproj-core`) izole eder.
 
 <details>
 <summary>Çekirdek İş Hattı ve Klasör Yapısı</summary>
 
 ```text
-FCP 7 XML (.xml)       --> fcp7_parser.rs   \
-OpenTimelineIO (.otio) --> otio_parser.rs    +--> Ortak IR (ir.rs) --> prproj_writer.rs --> validator.rs --> GZip (.prproj)
-FCPXML (.fcpxml)       --> fcpxml_parser.rs /         ^
-SubRip (.srt)          --> srt_parser.rs   /----------+
+FCP 7 XML (.xml)       --> fcp7_parser.rs   \                            /--> prproj_writer.rs --> validator.rs --> GZip (.prproj)
+OpenTimelineIO (.otio) --> otio_parser.rs    +--> Ortak IR (ir.rs) -----+--> fcp7_writer.rs   ---------------------> FCP 7 XML (.xml)
+FCPXML (.fcpxml)       --> fcpxml_parser.rs /          ^                 \--> srt_writer.rs    ---------------------> SubRip (.srt)
+Premiere (.prproj)     --> prproj_parser.rs/           |
+SubRip (.srt)          --> srt_parser.rs  /------------+
 ```
 
-1. **Ayrıştırıcılar (`fcp7_parser.rs`, `otio_parser.rs`, `fcpxml_parser.rs`, `srt_parser.rs`):** Giriş formatını otomatik algılar, dosya URL'lerini çözer, `PathMapping` kurallarını uygular, geçiş örtüşmelerini hesaplar ve formattan bağımsız `ProjectIr` üretir.
-2. **Zaman Tabanı (`time.rs`):** Kare indekslerini ve kesirli zamanları Premiere'in `254.016.000.000` tick/saniye tam sayı aritmetiğine ve `VideoTimeDisplayFormat` kodlarına çevirir.
-3. **Yazıcı (`prproj_writer.rs`):** Nested sekansları bağımlılık sırasıyla (alt sekanslar önce) sıralar, ilişkisel Premiere XML düğümlerini (`Media`, `MasterClip`, `Sequence`, kanallar, efekt zincirleri, `TimeRemapping`, `CaptionDataClipTrack`) üretir ve `assets/base_project.xml` şablonuna yerleştirir.
-4. **Doğrulayıcı (`validator.rs`):** GZip sıkıştırmasından önce XML yapısını, benzersiz `ObjectID`/`ObjectUID` anahtarlarını ve tüm `ObjectRef`/`ObjectURef` hedeflerinin geçerliliğini doğrular.
+1. **Ayrıştırıcılar (`fcp7_parser.rs`, `otio_parser.rs`, `fcpxml_parser.rs`, `prproj_parser.rs`, `srt_parser.rs`):** Giriş formatını otomatik algılar, dosya URL'lerini çözer, klasör sınırına duyarlı `PathMapping` kurallarını uygular, geçiş örtüşmelerini hesaplar ve formattan bağımsız `ProjectIr` üretir.
+2. **Zaman Tabanı (`time.rs`):** Kare indekslerini, kesirli zamanları ve Premiere'in `254.016.000.000` tick/saniye tam sayı aritmetiğini `VideoTimeDisplayFormat` kodlarıyla çift yönlü çevirir.
+3. **Yazıcılar (`prproj_writer.rs`, `fcp7_writer.rs`, `srt_writer.rs`):** `ProjectIr` yapısını `assets/base_project.xml` şablonuna yerleştirilen ilişkisel Premiere XML düğümlerine veya Resolve uyumlu `<xmeml version="5">` XML ve yan `.srt` dosyasına dönüştürür.
+4. **Doğrulayıcı (`validator.rs`):** GZip sıkıştırmasından önce `.prproj` XML yapısını, benzersiz `ObjectID`/`ObjectUID` anahtarlarını ve tüm `ObjectRef`/`ObjectURef` hedeflerinin geçerliliğini doğrular.
 
 ```text
 ├── crates/
-│   ├── prproj-core/    # Arayüzsüz Rust çekirdeği (ayrıştırıcılar, IR, .prproj yazıcı, doğrulayıcı)
+│   ├── prproj-core/    # Arayüzsüz Rust çekirdeği (ayrıştırıcılar, IR, yazıcılar, doğrulayıcı)
 │   └── cli/            # Bağımsız `xml2pr` CLI ikili dosyası
 ├── app/                # Tauri 2 + TypeScript masaüstü uygulaması (EN / TR arayüz)
-├── docs/               # README ekran görüntüleri ve demo GIF
+├── docs/               # README ekran görüntüleri ve demo GIF'ler
 ├── fixtures/           # Temizlenmiş FCP 7 XML test örnekleri
 └── .github/workflows/  # CI ve çok platformlu release iş akışları
 ```
@@ -272,8 +288,9 @@ cargo build --release -p xml2pr
 <summary>Linter Kontrolleri ve Masaüstü Paketleme</summary>
 
 ```bash
-# Katı Clippy kontrolü (CI ile birebir)
+# Katı Clippy kontrolleri (CI ile birebir)
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
 
 # Tauri 2 masaüstü uygulamasını derle ve paketle
 cd app
@@ -288,7 +305,7 @@ npx tauri build
 
 ## Katkıda Bulunma
 
-XML2Pr başlangıçta kendi kurgu iş akışımdaki sorunu çözmek için geliştirildi. Aynı problemle karşılaşan diğer editörlere de faydalı olması için açık kaynak olarak paylaşıyorum. Katkılar, hata bildirimleri ve anonimleştirilmiş örnek timeline dosyaları (`.xml`, `.otio`, `.fcpxml`, `.srt`) memnuniyetle karşılanır.
+XML2Pr başlangıçta kendi kurgu iş akışımdaki sorunu çözmek için geliştirildi. Aynı problemle karşılaşan diğer editörlere de faydalı olması için açık kaynak olarak paylaşıyorum. Katkılar, hata bildirimleri ve anonimleştirilmiş örnek timeline dosyaları (`.xml`, `.otio`, `.fcpxml`, `.prproj`, `.srt`) memnuniyetle karşılanır.
 
 Windows Premiere Pro kurulumlarından uyumluluk raporları, eski Premiere Pro sürümleri, gerçek Final Cut Pro `.fcpxml` çıktıları ve Resolve dışı FCP 7 XML araçlarından örnekler özellikle faydalıdır. Ayrıntılar için [CONTRIBUTING.md](CONTRIBUTING.md) ve [CHANGELOG.md](CHANGELOG.md) dosyalarına bakın.
 
@@ -298,4 +315,4 @@ Windows Premiere Pro kurulumlarından uyumluluk raporları, eski Premiere Pro s�
 
 XML2Pr, [GNU Affero General Public License v3.0](LICENSE) ile lisanslanmıştır.
 
-XML2Pr ile ürettiğiniz `.prproj` proje dosyaları size aittir ve AGPL lisansı kapsamına girmez.
+XML2Pr ile ürettiğiniz `.prproj`, `.xml` ve `.srt` dosyaları size aittir ve AGPL lisansı kapsamına girmez.

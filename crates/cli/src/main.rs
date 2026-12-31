@@ -1,6 +1,7 @@
 use clap::Parser;
 use prproj_core::{
-    convert_file, inspect_xml_file, plan_batch_output_paths, ConvertOptions, PathMapping,
+    convert_file, default_output_extension, inspect_xml_file, plan_batch_output_paths,
+    ConvertOptions, PathMapping,
 };
 use std::path::{Path, PathBuf};
 
@@ -8,14 +9,14 @@ use std::path::{Path, PathBuf};
 #[command(
     name = "xml2pr",
     version,
-    about = "Convert FCP 7 XML (.xml), OpenTimelineIO (.otio), or FCPXML (.fcpxml) timelines directly into Adobe Premiere Pro (.prproj) projects"
+    about = "Convert FCP 7 XML (.xml), OpenTimelineIO (.otio), or FCPXML (.fcpxml) into Adobe Premiere Pro (.prproj), or convert .prproj into Resolve-ready FCP 7 XML (.xml)"
 )]
 struct Args {
-    /// One or more input .xml / .otio / .fcpxml files, or folders containing them
+    /// One or more input .xml / .otio / .fcpxml / .prproj files, or folders containing them
     #[arg(required = true)]
     inputs: Vec<PathBuf>,
 
-    /// Output .prproj file (single input) or output directory (batch mode)
+    /// Output file (single input) or output directory (batch mode)
     #[arg(short, long)]
     output: Option<PathBuf>,
 
@@ -73,6 +74,7 @@ fn is_supported_timeline(path: &Path) -> bool {
                 e.eq_ignore_ascii_case("xml")
                     || e.eq_ignore_ascii_case("otio")
                     || e.eq_ignore_ascii_case("fcpxml")
+                    || e.eq_ignore_ascii_case("prproj")
             })
             .unwrap_or(false)
 }
@@ -95,7 +97,7 @@ fn main() {
 
     let files = collect_input_files(&args.inputs);
     if files.is_empty() {
-        eprintln!("Error: no .xml, .otio, or .fcpxml files found.");
+        eprintln!("Error: no .xml, .otio, .fcpxml, or .prproj files found.");
         std::process::exit(1);
     }
 
@@ -142,10 +144,9 @@ fn main() {
     let planned_outputs: Vec<PathBuf> = if batch_mode {
         plan_batch_output_paths(&files, args.output.as_deref(), false)
     } else {
-        vec![args
-            .output
-            .clone()
-            .unwrap_or_else(|| files[0].with_extension("prproj"))]
+        vec![args.output.clone().unwrap_or_else(|| {
+            files[0].with_extension(default_output_extension(&files[0]))
+        })]
     };
 
     for (f, out_path) in files.iter().zip(planned_outputs.iter()) {
@@ -234,11 +235,15 @@ fn print_report(report: &prproj_core::ConversionReport, out: Option<&PathBuf>, j
     }
 
     if let Some(p) = out {
-        println!(
-            "Wrote {} ({} bytes, {} validated Premiere objects)",
-            p.display(),
-            report.output_bytes,
-            report.validated_object_count
-        );
+        if report.validated_object_count > 0 {
+            println!(
+                "Wrote {} ({} bytes, {} validated Premiere objects)",
+                p.display(),
+                report.output_bytes,
+                report.validated_object_count
+            );
+        } else {
+            println!("Wrote {} ({} bytes)", p.display(), report.output_bytes);
+        }
     }
 }

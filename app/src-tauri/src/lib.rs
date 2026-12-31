@@ -1,6 +1,7 @@
 use prproj_core::{
-    convert_file, inspect_xml_file, plan_batch_output_paths, resolve_non_colliding_output_path,
-    ConversionReport, ConversionWarning, ConvertOptions, PathMapping,
+    convert_file, default_output_extension, inspect_xml_file, plan_batch_output_paths,
+    resolve_non_colliding_output_path, ConversionReport, ConversionWarning, ConvertOptions,
+    PathMapping,
 };
 use serde::Serialize;
 use std::collections::HashSet;
@@ -46,8 +47,10 @@ fn inspect_xml(
 ) -> Result<InspectResponse, String> {
     let input = PathBuf::from(&input_path);
     let report = inspect_xml_file(&input, &path_mappings).map_err(|e| e.to_string())?;
-    let default_out =
-        resolve_non_colliding_output_path(&input.with_extension("prproj"), &HashSet::new());
+    let default_out = resolve_non_colliding_output_path(
+        &input.with_extension(default_output_extension(&input)),
+        &HashSet::new(),
+    );
     Ok(InspectResponse {
         report,
         default_output_path: default_out.to_string_lossy().into_owned(),

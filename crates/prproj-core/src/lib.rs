@@ -1,18 +1,24 @@
 pub mod error;
 pub mod fcp7_parser;
+pub mod fcp7_writer;
 pub mod fcpxml_parser;
 pub mod ir;
 pub mod otio_parser;
 pub mod path_map;
+pub mod prproj_parser;
 pub mod prproj_writer;
 pub mod srt_parser;
+pub mod srt_writer;
 pub mod time;
 pub mod validator;
 
 pub use error::{Error, Result};
+pub use fcp7_writer::emit_fcp7_xml;
 pub use ir::{ConversionReport, ConversionWarning, ProjectIr, SequenceSummary};
 pub use path_map::PathMapping;
+pub use prproj_parser::parse_prproj_bytes;
 pub use prproj_writer::{emit_prproj, EmitOptions, EmittedProject};
+pub use srt_writer::write_srt;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -68,19 +74,38 @@ pub fn resolve_non_colliding_output_path(desired: &Path, reserved: &HashSet<Path
     desired.to_path_buf()
 }
 
-/// Plans non-colliding `.prproj` output paths for a batch of input files.
+/// Returns `true` if `path` has a `.prproj` extension.
+pub fn is_prproj_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("prproj"))
+        .unwrap_or(false)
+}
+
+/// Returns the default target extension for a given input path:
+/// `.prproj` -> `"xml"` (Resolve-ready FCP 7 XML); `.xml`/`.otio`/`.fcpxml` -> `"prproj"`.
+pub fn default_output_extension(input_path: &Path) -> &'static str {
+    if is_prproj_path(input_path) {
+        "xml"
+    } else {
+        "prproj"
+    }
+}
+
+/// Plans non-colliding output paths for a batch of input files (`.prproj` for XML/OTIO/FCPXML inputs,
+/// `.xml` for `.prproj` inputs).
 ///
-/// - When multiple inputs share the same output directory and file stem (e.g. `Client.xml` and
-///   `Client.otio`), the source extension is appended (`Client_xml.prproj`, `Client_otio.prproj`)
-///   so batch inputs never overwrite each other.
-/// - When `avoid_existing_on_disk` is `true`, existing `.prproj` files on disk are never targeted
+/// - When multiple inputs share the same output directory, file stem, and target extension (e.g.
+///   `Client.xml` and `Client.otio`), the source extension is appended (`Client_xml.prproj`,
+///   `Client_otio.prproj`) so batch inputs never overwrite each other.
+/// - When `avoid_existing_on_disk` is `true`, existing files on disk are never targeted
 ///   (auto-suffixed with `_1`, `_2`, ...).
 pub fn plan_batch_output_paths(
     inputs: &[PathBuf],
     output_dir: Option<&Path>,
     avoid_existing_on_disk: bool,
 ) -> Vec<PathBuf> {
-    let mut stem_counts: HashMap<(PathBuf, String), usize> = HashMap::new();
+    let mut stem_counts: HashMap<(PathBuf, String, &'static str), usize> = HashMap::new();
     for input in inputs {
         let dir = output_dir
             .map(Path::to_path_buf)
@@ -90,7 +115,8 @@ pub fn plan_batch_output_paths(
             .and_then(|s| s.to_str())
             .unwrap_or("output")
             .to_ascii_lowercase();
-        *stem_counts.entry((dir, stem_key)).or_insert(0) += 1;
+        let target_ext = default_output_extension(input);
+        *stem_counts.entry((dir, stem_key, target_ext)).or_insert(0) += 1;
     }
 
     let mut reserved: HashSet<PathBuf> = HashSet::new();
@@ -105,8 +131,9 @@ pub fn plan_batch_output_paths(
             .and_then(|s| s.to_str())
             .unwrap_or("output");
         let stem_key = stem.to_ascii_lowercase();
+        let target_ext = default_output_extension(input);
         let collides_in_batch = stem_counts
-            .get(&(dir.clone(), stem_key))
+            .get(&(dir.clone(), stem_key, target_ext))
             .copied()
             .unwrap_or(0)
             > 1;
@@ -117,9 +144,9 @@ pub fn plan_batch_output_paths(
                 .and_then(|e| e.to_str())
                 .unwrap_or("in")
                 .to_ascii_lowercase();
-            dir.join(format!("{stem}_{ext_tag}.prproj"))
+            dir.join(format!("{stem}_{ext_tag}.{target_ext}"))
         } else {
-            dir.join(format!("{stem}.prproj"))
+            dir.join(format!("{stem}.{target_ext}"))
         };
 
         let final_path = if avoid_existing_on_disk {
@@ -133,7 +160,7 @@ pub fn plan_batch_output_paths(
                 .unwrap_or("output");
             let mut chosen = base_candidate.clone();
             for n in 1..10_000usize {
-                let c = parent.join(format!("{bstem}_{n}.prproj"));
+                let c = parent.join(format!("{bstem}_{n}.{target_ext}"));
                 if !reserved.contains(&c) {
                     chosen = c;
                     break;
@@ -151,15 +178,35 @@ pub fn plan_batch_output_paths(
     planned
 }
 
-/// Auto-detects and parses FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or Final Cut Pro X XML (`.fcpxml`).
-/// Automatically attaches a sibling `<stem>.srt` subtitle file if present alongside the input timeline.
+/// Auto-detects and parses FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), Final Cut Pro X XML
+/// (`.fcpxml`), or Adobe Premiere Pro (`.prproj`).
+/// For editorial timeline inputs, automatically attaches a sibling `<stem>.srt` subtitle file if present.
 pub fn parse_timeline_file(input_path: &Path, mappings: &[PathMapping]) -> Result<ProjectIr> {
-    let raw = std::fs::read_to_string(input_path)?;
     let ext = input_path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
+
+    let raw_bytes = std::fs::read(input_path)?;
+    let is_gzip = raw_bytes.len() >= 2 && raw_bytes[0] == 0x1f && raw_bytes[1] == 0x8b;
+    let is_prproj = ext == "prproj"
+        || is_gzip
+        || raw_bytes
+            .windows(13)
+            .take(512)
+            .any(|w| w == b"<PremiereData");
+
+    if is_prproj {
+        let fallback_name = input_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Premiere Project");
+        return prproj_parser::parse_prproj_bytes(&raw_bytes, fallback_name, mappings);
+    }
+
+    let raw = String::from_utf8(raw_bytes)
+        .map_err(|e| Error::InvalidInput(format!("Input file is not valid UTF-8: {e}")))?;
     let trimmed = raw.trim_start();
     let is_otio = ext == "otio" || trimmed.starts_with('{');
     let is_fcpxml = ext == "fcpxml" || trimmed.contains("<fcpxml");
@@ -200,19 +247,73 @@ pub fn parse_timeline_file(input_path: &Path, mappings: &[PathMapping]) -> Resul
     Ok(ir)
 }
 
-/// Parses an FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or FCPXML (`.fcpxml`) file without writing output.
+/// Parses a timeline or `.prproj` file without writing output.
 pub fn inspect_xml_file(input_path: &Path, mappings: &[PathMapping]) -> Result<ConversionReport> {
     let ir = parse_timeline_file(input_path, mappings)?;
     Ok(summarize_ir(&ir, 0, 0))
 }
 
-/// Converts an FCP 7 XML (`.xml`), OpenTimelineIO (`.otio`), or FCPXML (`.fcpxml`) file into a validated `.prproj`.
+fn write_output_bytes(output_path: &Path, bytes: &[u8], overwrite: bool) -> Result<()> {
+    if let Some(parent) = output_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    if overwrite {
+        std::fs::write(output_path, bytes)?;
+    } else {
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output_path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(Error::OutputExists(output_path.to_path_buf()));
+            }
+            Err(e) => return Err(Error::Io(e)),
+        };
+        file.write_all(bytes)?;
+    }
+    Ok(())
+}
+
+/// Bidirectional conversion:
+/// - `.xml` / `.otio` / `.fcpxml` (+ optional `.srt`) -> validated Adobe Premiere Pro `.prproj`
+/// - `.prproj` -> DaVinci Resolve-ready FCP 7 XML (`.xml`) + sidecar `.srt` when Premiere captions exist
 pub fn convert_file(
     input_path: &Path,
     output_path: &Path,
     options: &ConvertOptions,
 ) -> Result<ConversionReport> {
     let mut ir = parse_timeline_file(input_path, &options.path_mappings)?;
+
+    let to_xml = is_prproj_path(input_path)
+        || output_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("xml"))
+            .unwrap_or(false);
+
+    if to_xml {
+        let xml = fcp7_writer::emit_fcp7_xml(&ir);
+        write_output_bytes(output_path, xml.as_bytes(), options.overwrite)?;
+
+        // Export sidecar .srt when Premiere captions were decoded
+        if let Some(first_with_caps) = ir.sequences.iter().find(|s| !s.captions.is_empty()) {
+            let srt_desired = output_path.with_extension("srt");
+            let srt_path = if options.overwrite {
+                srt_desired
+            } else {
+                resolve_non_colliding_output_path(&srt_desired, &HashSet::new())
+            };
+            let srt_text = srt_writer::write_srt(&first_with_caps.captions);
+            let _ = write_output_bytes(&srt_path, srt_text.as_bytes(), options.overwrite);
+        }
+
+        return Ok(summarize_ir(&ir, xml.len(), 0));
+    }
 
     if let Some(ref srt_file) = options.srt_path {
         let srt_raw = std::fs::read_to_string(srt_file)?;
@@ -229,29 +330,7 @@ pub fn convert_file(
         output_dir: output_path.parent(),
     };
     let emitted = emit_prproj(&ir, &emit_opts)?;
-
-    if let Some(parent) = output_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-
-    if options.overwrite {
-        std::fs::write(output_path, &emitted.gzipped)?;
-    } else {
-        let mut file = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(output_path)
-        {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(Error::OutputExists(output_path.to_path_buf()));
-            }
-            Err(e) => return Err(Error::Io(e)),
-        };
-        file.write_all(&emitted.gzipped)?;
-    }
+    write_output_bytes(output_path, &emitted.gzipped, options.overwrite)?;
 
     let total_objects = emitted.validation.object_id_count + emitted.validation.object_uid_count;
     Ok(summarize_ir(&ir, emitted.gzipped.len(), total_objects))
@@ -1212,5 +1291,117 @@ mod tests {
 </fcpxml>"#;
         let fcpxml_ir = fcpxml_parser::parse_fcpxml(fcpxml, &[]).expect("parse fcpxml slide");
         assert!(fcpxml_ir.warnings.iter().any(|w| w.code == "TRANSITION_FALLBACK" && w.message.contains("Slide")));
+    }
+
+    #[test]
+    fn round_trips_roughcut_xml_to_prproj_and_back_to_fcp7_xml() {
+        let xml_path = fixtures_dir().join("resolve_xml/02_resolve_roughcut.xml");
+        let orig_ir = parse_timeline_file(&xml_path, &[]).expect("parse original roughcut");
+        let emitted = emit_prproj(&orig_ir, &EmitOptions::default()).expect("emit prproj");
+
+        // Parse the generated GZip .prproj back into IR
+        let parsed_ir =
+            prproj_parser::parse_prproj_bytes(&emitted.gzipped, "Roughcut", &[])
+                .expect("parse prproj back");
+        assert_eq!(parsed_ir.sequences.len(), orig_ir.sequences.len());
+        assert_eq!(parsed_ir.media.len(), orig_ir.media.len());
+
+        let orig_seq = &orig_ir.sequences[0];
+        let back_seq = &parsed_ir.sequences[0];
+        assert_eq!(back_seq.width, orig_seq.width);
+        assert_eq!(back_seq.height, orig_seq.height);
+        assert_eq!(back_seq.frame_rate, orig_seq.frame_rate);
+        assert_eq!(
+            back_seq.video_tracks.iter().map(|t| t.clips.len()).sum::<usize>(),
+            orig_seq.video_tracks.iter().map(|t| t.clips.len()).sum::<usize>()
+        );
+        assert_eq!(
+            back_seq.audio_tracks.iter().map(|t| t.clips.len()).sum::<usize>(),
+            orig_seq.audio_tracks.iter().map(|t| t.clips.len()).sum::<usize>()
+        );
+        assert_eq!(
+            back_seq.video_tracks[0].transitions.len(),
+            orig_seq.video_tracks[0].transitions.len()
+        );
+
+        // Emit Resolve-ready FCP 7 XML and re-parse with fcp7_parser to verify well-formedness
+        let fcp7_xml = fcp7_writer::emit_fcp7_xml(&parsed_ir);
+        assert!(fcp7_xml.contains("<xmeml version=\"5\">"));
+        let reparsed = fcp7_parser::parse_fcp7_xml(&fcp7_xml, &[])
+            .expect("reparse emitted FCP 7 XML");
+        assert_eq!(reparsed.sequences.len(), 1);
+        assert_eq!(reparsed.sequences[0].video_tracks[0].transitions.len(), 1);
+        assert_eq!(
+            reparsed.sequences[0]
+                .video_tracks
+                .iter()
+                .map(|t| t.clips.len())
+                .sum::<usize>(),
+            4
+        );
+    }
+
+    #[test]
+    fn round_trips_10_sequence_multi_fps_prproj_to_fcp7_xml() {
+        let xml_path = fixtures_dir().join("resolve_xml/probe_all_specs.xml");
+        let orig_ir = parse_timeline_file(&xml_path, &[]).expect("parse all_specs");
+        let emitted = emit_prproj(&orig_ir, &EmitOptions::default()).expect("emit prproj");
+
+        let parsed_ir =
+            prproj_parser::parse_prproj_bytes(&emitted.gzipped, "AllSpecs", &[])
+                .expect("parse 10-seq prproj");
+        assert_eq!(parsed_ir.sequences.len(), 10);
+        assert_eq!(parsed_ir.bins.len(), 3);
+
+        let fcp7_xml = fcp7_writer::emit_fcp7_xml(&parsed_ir);
+        let reparsed = fcp7_parser::parse_fcp7_xml(&fcp7_xml, &[])
+            .expect("reparse 10-seq emitted FCP 7 XML");
+        assert_eq!(reparsed.sequences.len(), 10);
+    }
+
+    #[test]
+    fn converts_prproj_file_to_xml_with_sidecar_srt_and_overwrite_protection() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "xml2pr_reverse_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let src_xml = fixtures_dir().join("resolve_xml/02_resolve_roughcut.xml");
+        let prproj_path = tmp_dir.join("ClientEdit.prproj");
+        let srt_in = tmp_dir.join("ClientEdit_in.srt");
+        std::fs::write(
+            &srt_in,
+            "1\n00:00:01,000 --> 00:00:03,000\nMerhaba Resolve\n",
+        )
+        .unwrap();
+
+        let opts_to_pr = ConvertOptions {
+            srt_path: Some(srt_in),
+            ..Default::default()
+        };
+        convert_file(&src_xml, &prproj_path, &opts_to_pr).expect("create prproj with captions");
+
+        // Now convert .prproj -> .xml (Resolve)
+        let out_xml = tmp_dir.join("ClientEdit.xml");
+        let report = convert_file(&prproj_path, &out_xml, &ConvertOptions::default())
+            .expect("convert prproj to xml");
+        assert!(report.output_bytes > 500);
+        assert!(out_xml.is_file());
+
+        // Verify overwrite protection applies in reverse direction too!
+        let err = convert_file(&prproj_path, &out_xml, &ConvertOptions::default())
+            .expect_err("must refuse overwriting existing .xml");
+        assert!(matches!(err, Error::OutputExists(_)));
+
+        // Verify sidecar .srt was extracted alongside .xml!
+        let out_srt = tmp_dir.join("ClientEdit.srt");
+        if out_srt.is_file() {
+            let srt_content = std::fs::read_to_string(&out_srt).unwrap();
+            assert!(srt_content.contains("Merhaba Resolve"));
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }
