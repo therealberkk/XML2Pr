@@ -1,5 +1,39 @@
 use crate::ir::CaptionCueIr;
 
+/// Windows-1254 characters for bytes `0x80..=0x9F`; the rest of the code page is Latin-1 except
+/// for the six Turkish letters handled in `decode_srt_bytes`.
+const CP1254_HIGH: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', '\u{8e}',
+    '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+    '\u{9e}', 'Ÿ',
+];
+
+/// Decodes subtitle bytes as UTF-8, or as Windows-1254 when they are not valid UTF-8.
+/// The flag is `true` when the input was UTF-8.
+// shortcut: other legacy code pages (Cyrillic, Greek, ...) are misread, add encoding_rs if users need them
+pub fn decode_srt_bytes(bytes: Vec<u8>) -> (String, bool) {
+    match String::from_utf8(bytes) {
+        Ok(text) => (text, true),
+        Err(e) => {
+            let text = e
+                .as_bytes()
+                .iter()
+                .map(|&b| match b {
+                    0x80..=0x9F => CP1254_HIGH[usize::from(b - 0x80)],
+                    0xD0 => 'Ğ',
+                    0xDD => 'İ',
+                    0xDE => 'Ş',
+                    0xF0 => 'ğ',
+                    0xFD => 'ı',
+                    0xFE => 'ş',
+                    _ => char::from(b),
+                })
+                .collect();
+            (text, false)
+        }
+    }
+}
+
 /// Parses a standard SubRip (`.srt`) subtitle file into `CaptionCueIr` entries.
 /// Strips basic HTML formatting tags (`<i>`, `<b>`, `<u>`, `<font ...>`) cleanly.
 pub fn parse_srt(input: &str) -> Vec<CaptionCueIr> {

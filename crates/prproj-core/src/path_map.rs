@@ -325,6 +325,8 @@ mod tests {
         );
     }
 
+    // `/Users/...` is not an absolute path on Windows
+    #[cfg(unix)]
     #[test]
     fn relative_path_works() {
         assert_eq!(

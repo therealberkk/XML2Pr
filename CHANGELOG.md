@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- **Existing `.srt` files are never overwritten**: Replacing an `.xml` (Save dialog or `--force`) no longer replaces a different `.srt` beside it. The subtitles are saved as `<name>_1.srt` with an `SRT_RENAMED` warning.
+- **Premiere captions are now read from `.prproj`**: Caption text is stored in separate `Block` objects, which the parser did not follow, so no `.srt` was written. A test that hid this now checks the file.
+- **Captions of every sequence are exported**: A `.prproj` with several captioned sequences now writes one `<name>_<sequence>.srt` per sequence instead of only the first. A failed `.srt` write is reported as a warning.
+- **Subtitles that are not UTF-8 are no longer skipped silently**: They are read as Windows-1254 (Turkish / Western European) with a warning, and an `.srt` without readable cues is reported.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

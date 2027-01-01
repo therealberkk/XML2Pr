@@ -1612,9 +1612,18 @@ impl<'a> ParserCtx<'a> {
             let start_secs = (start_ticks as f64) / (TICKS_PER_SECOND as f64);
             let end_secs = (end_ticks as f64) / (TICKS_PER_SECOND as f64);
 
-            if let Some(b64) = cti.descendant_text("FormattedTextData")
-                && let Some(text) = decode_premiere_formatted_text(b64)
-            {
+            // Premiere keeps the text in separate `Block` objects referenced from the clip item
+            let mut block_refs = Vec::new();
+            cti.collect_descendants("BlockVectorItem", &mut block_refs);
+            let text = block_refs
+                .into_iter()
+                .filter_map(|r| self.graph.resolve_ref(r))
+                .chain(std::iter::once(cti))
+                .filter_map(|n| n.descendant_text("FormattedTextData"))
+                .filter_map(decode_premiere_formatted_text)
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !text.is_empty() {
                 decoded_any = true;
                 out.push(CaptionCueIr {
                     start_secs,
@@ -1831,7 +1840,24 @@ fn decode_premiere_formatted_text(b64: &str) -> Option<String> {
             }
         }
     }
-    // 2. Check Premiere Pro's binary FormattedTextData structure:
+    // 2. Premiere Pro 2027 layout (see `encode_caption_block_b64`): the text is the last field,
+    // a u32 LE byte length, UTF-8 bytes, then 1-4 zero bytes up to a 4-byte boundary.
+    for pos in (0..bytes.len().saturating_sub(7)).step_by(4) {
+        let len_bytes = [bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]];
+        let len = u32::from_le_bytes(len_bytes) as usize;
+        let body = &bytes[pos + 4..];
+        if len > 0
+            && len < body.len()
+            && (len + 4) & !3 == body.len()
+            && body[len..].iter().all(|&b| b == 0)
+            && let Ok(s) = std::str::from_utf8(&body[..len])
+            && s.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+            && !s.trim().is_empty()
+        {
+            return Some(s.trim().to_string());
+        }
+    }
+    // 3. Check Premiere Pro's binary FormattedTextData structure:
     // Header (16 bytes) + uint32 LE char_count + UTF-8/UTF-16 bytes (matching prproj_writer.rs!)
     if bytes.len() >= 20 {
         let len = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) as usize;

@@ -234,17 +234,45 @@ pub fn parse_timeline_file(input_path: &Path, mappings: &[PathMapping]) -> Resul
     // Auto-discover sibling `.srt` subtitle file if present
     let sibling_srt = input_path.with_extension("srt");
     if sibling_srt.is_file()
-        && let Ok(srt_raw) = std::fs::read_to_string(&sibling_srt)
+        && let Err(e) = attach_srt_file(&mut ir, &sibling_srt)
     {
-        let cues = srt_parser::parse_srt(&srt_raw);
-        if !cues.is_empty()
-            && let Some(first_seq) = ir.sequences.first_mut()
-        {
-            first_seq.captions = cues;
-        }
+        ir.warnings.push(ConversionWarning {
+            code: "SRT_READ_FAILED".to_string(),
+            message: format!("Subtitles in {} were skipped: {e}", sibling_srt.display()),
+        });
     }
 
     Ok(ir)
+}
+
+/// Attaches the cues of `srt_file` to the first sequence, with a warning when the text encoding
+/// had to be guessed or no cue could be read.
+fn attach_srt_file(ir: &mut ProjectIr, srt_file: &Path) -> Result<()> {
+    let (srt_raw, is_utf8) = srt_parser::decode_srt_bytes(std::fs::read(srt_file)?);
+    let cues = srt_parser::parse_srt(&srt_raw);
+    if cues.is_empty() {
+        ir.warnings.push(ConversionWarning {
+            code: "SRT_NO_CUES".to_string(),
+            message: format!(
+                "No subtitles could be read from {}. Save it as a UTF-8 .srt file and try again.",
+                srt_file.display()
+            ),
+        });
+        return Ok(());
+    }
+    if !is_utf8 {
+        ir.warnings.push(ConversionWarning {
+            code: "SRT_ENCODING_FALLBACK".to_string(),
+            message: format!(
+                "{} is not UTF-8 and was read as Windows-1254 (Turkish / Western European). If characters look wrong, save it as UTF-8.",
+                srt_file.display()
+            ),
+        });
+    }
+    if let Some(first_seq) = ir.sequences.first_mut() {
+        first_seq.captions = cues;
+    }
+    Ok(())
 }
 
 /// Parses a timeline or `.prproj` file without writing output.
@@ -279,6 +307,70 @@ fn write_output_bytes(output_path: &Path, bytes: &[u8], overwrite: bool) -> Resu
     Ok(())
 }
 
+/// Writes one `.srt` per captioned sequence beside `output_path`: `<stem>.srt` for a single one,
+/// `<stem>_<sequence name>.srt` when there are several. Existing subtitle files are never
+/// overwritten, even with `overwrite`, because the user only ever confirmed the `.xml`.
+fn write_sidecar_srts(ir: &ProjectIr, output_path: &Path) -> Vec<ConversionWarning> {
+    let captioned: Vec<_> = ir
+        .sequences
+        .iter()
+        .filter(|s| !s.captions.is_empty())
+        .collect();
+    let stem = output_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("output");
+    let mut warnings = Vec::new();
+
+    for seq in &captioned {
+        let desired = if captioned.len() == 1 {
+            output_path.with_extension("srt")
+        } else {
+            let name = file_name_part(&seq.name);
+            output_path.with_file_name(format!("{stem}_{name}.srt"))
+        };
+        let text = srt_writer::write_srt(&seq.captions);
+        // An identical file is left alone, so repeated exports do not pile up copies.
+        if std::fs::read(&desired).is_ok_and(|existing| existing == text.as_bytes()) {
+            continue;
+        }
+        let path = resolve_non_colliding_output_path(&desired, &HashSet::new());
+        match write_output_bytes(&path, text.as_bytes(), false) {
+            Ok(()) if path != desired => warnings.push(ConversionWarning {
+                code: "SRT_RENAMED".to_string(),
+                message: format!(
+                    "{} already exists and was kept. Subtitles of \"{}\" were saved to {}.",
+                    desired.display(),
+                    seq.name,
+                    path.display()
+                ),
+            }),
+            Ok(()) => {}
+            Err(e) => warnings.push(ConversionWarning {
+                code: "SRT_WRITE_FAILED".to_string(),
+                message: format!("Subtitles of \"{}\" could not be saved: {e}", seq.name),
+            }),
+        }
+    }
+    warnings
+}
+
+/// Makes a sequence name safe inside a file name on Windows and macOS.
+fn file_name_part(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(60)
+        .collect();
+    safe.trim().to_string()
+}
+
 /// Bidirectional conversion:
 /// - `.xml` / `.otio` / `.fcpxml` (+ optional `.srt`) -> validated Adobe Premiere Pro `.prproj`
 /// - `.prproj` -> DaVinci Resolve-ready FCP 7 XML (`.xml`) + sidecar `.srt` when Premiere captions exist
@@ -301,28 +393,14 @@ pub fn convert_file(
         write_output_bytes(output_path, xml.as_bytes(), options.overwrite)?;
 
         // Export sidecar .srt when Premiere captions were decoded
-        if let Some(first_with_caps) = ir.sequences.iter().find(|s| !s.captions.is_empty()) {
-            let srt_desired = output_path.with_extension("srt");
-            let srt_path = if options.overwrite {
-                srt_desired
-            } else {
-                resolve_non_colliding_output_path(&srt_desired, &HashSet::new())
-            };
-            let srt_text = srt_writer::write_srt(&first_with_caps.captions);
-            let _ = write_output_bytes(&srt_path, srt_text.as_bytes(), options.overwrite);
-        }
+        let srt_warnings = write_sidecar_srts(&ir, output_path);
+        ir.warnings.extend(srt_warnings);
 
         return Ok(summarize_ir(&ir, xml.len(), 0));
     }
 
     if let Some(ref srt_file) = options.srt_path {
-        let srt_raw = std::fs::read_to_string(srt_file)?;
-        let cues = srt_parser::parse_srt(&srt_raw);
-        if !cues.is_empty()
-            && let Some(first_seq) = ir.sequences.first_mut()
-        {
-            first_seq.captions = cues;
-        }
+        attach_srt_file(&mut ir, srt_file)?;
     }
 
     let emit_opts = EmitOptions {
@@ -1397,10 +1475,81 @@ mod tests {
 
         // Verify sidecar .srt was extracted alongside .xml!
         let out_srt = tmp_dir.join("ClientEdit.srt");
-        if out_srt.is_file() {
-            let srt_content = std::fs::read_to_string(&out_srt).unwrap();
-            assert!(srt_content.contains("Merhaba Resolve"));
+        let srt_content = std::fs::read_to_string(&out_srt).unwrap();
+        assert!(srt_content.contains("Merhaba Resolve"));
+
+        // Replacing the .xml must not touch a different .srt that is already there
+        std::fs::write(&out_srt, "my own subtitles").unwrap();
+        let force = ConvertOptions {
+            overwrite: true,
+            ..Default::default()
+        };
+        let report = convert_file(&prproj_path, &out_xml, &force).expect("overwrite xml");
+        assert_eq!(
+            std::fs::read_to_string(&out_srt).unwrap(),
+            "my own subtitles"
+        );
+        let renamed = std::fs::read_to_string(tmp_dir.join("ClientEdit_1.srt")).unwrap();
+        assert!(renamed.contains("Merhaba Resolve"));
+        assert!(report.warnings.iter().any(|w| w.code == "SRT_RENAMED"));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn exports_one_srt_per_captioned_sequence() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("xml2pr_multi_srt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let src = fixtures_dir().join("resolve_xml/probe_all_specs.xml");
+        let mut ir = parse_timeline_file(&src, &[]).unwrap();
+        for (i, name) in ["Intro: A/B", "Outro"].into_iter().enumerate() {
+            ir.sequences[i].name = name.to_string();
+            ir.sequences[i].captions = vec![ir::CaptionCueIr {
+                start_secs: 1.0,
+                end_secs: 2.0,
+                text: format!("caption {name}"),
+            }];
         }
+        let prproj = tmp_dir.join("Multi.prproj");
+        let emitted = emit_prproj(&ir, &EmitOptions::default()).unwrap();
+        std::fs::write(&prproj, &emitted.gzipped).unwrap();
+
+        let out_xml = tmp_dir.join("Multi.xml");
+        convert_file(&prproj, &out_xml, &ConvertOptions::default()).unwrap();
+        let read = |n: &str| std::fs::read_to_string(tmp_dir.join(n)).unwrap();
+        assert!(read("Multi_Intro_ A_B.srt").contains("caption Intro: A/B"));
+        assert!(read("Multi_Outro.srt").contains("caption Outro"));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn reads_sibling_srt_that_is_not_utf8_and_warns() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("xml2pr_srt_encoding_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let xml = tmp_dir.join("Cut.xml");
+        std::fs::copy(
+            fixtures_dir().join("resolve_xml/02_resolve_roughcut.xml"),
+            &xml,
+        )
+        .unwrap();
+        let srt = tmp_dir.join("Cut.srt");
+
+        std::fs::write(&srt, b"1\n00:00:01,000 --> 00:00:02,000\n\xDDyi ak\xFEam\n").unwrap();
+        let ir = parse_timeline_file(&xml, &[]).unwrap();
+        assert_eq!(ir.sequences[0].captions[0].text, "İyi akşam");
+        assert!(ir.warnings.iter().any(|w| w.code == "SRT_ENCODING_FALLBACK"));
+
+        std::fs::write(&srt, "no cues here").unwrap();
+        let ir = parse_timeline_file(&xml, &[]).unwrap();
+        assert!(ir.sequences[0].captions.is_empty());
+        assert!(ir.warnings.iter().any(|w| w.code == "SRT_NO_CUES"));
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
