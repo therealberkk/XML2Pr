@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-01
+
 ### Fixed
 - **Existing `.srt` files are never overwritten**: Replacing an `.xml` (Save dialog or `--force`) no longer replaces a different `.srt` beside it. The subtitles are saved as `<name>_1.srt` with an `SRT_RENAMED` warning.
 - **Premiere captions are now read from `.prproj`**: Caption text is stored in separate `Block` objects, which the parser did not follow, so no `.srt` was written. A test that hid this now checks the file.
@@ -78,7 +80,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tauri 2 desktop application for macOS and Windows with English and Turkish UI, proportional miniature timeline preview, and media path remapping settings.
 - GitHub Actions CI and multi-platform release workflows.
 
-[Unreleased]: https://github.com/therealberkk/XML2Pr/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/therealberkk/XML2Pr/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/therealberkk/XML2Pr/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/therealberkk/XML2Pr/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/therealberkk/XML2Pr/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/therealberkk/XML2Pr/compare/v0.2.0...v0.3.0

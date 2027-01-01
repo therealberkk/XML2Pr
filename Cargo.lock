@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "prproj-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "flate2",
  "quick-xml",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "xml2pr"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "clap",
  "prproj-core",
